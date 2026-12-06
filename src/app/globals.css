@@ -1,0 +1,277 @@
+@import "tailwindcss";
+
+:root {
+  --font-sans: "Inter";
+  --font-serif: "Newsreader";
+  --font-mono: "JetBrains Mono";
+  --bg-parchment: #f7f6f2;
+  --bg-surface: #ffffff;
+  --bg-subtle: #f3f1eb;
+  --border-hairline: #e5e3dc;
+  --border-strong: #d4d1c7;
+  --ink-primary: #141923;
+  --ink-secondary: #4b5563;
+  --ink-muted: #6b7280;
+  --navy-primary: #182d4f;
+  --navy-hover: #10203b;
+}
+
+html,
+body {
+  min-height: 100%;
+  background-color: #f7f6f2;
+  color: #141923;
+  font-family: var(--font-sans), "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+  overflow-x: clip;
+  overflow-y: auto;
+  -webkit-font-smoothing: antialiased;
+}
+
+.font-serif-display {
+  font-family: var(--font-serif), "Newsreader", Georgia, serif;
+}
+
+.font-mono-label {
+  font-family: var(--font-mono), "JetBrains Mono", monospace;
+}
+
+/* Warm Architectural Paper Canvas */
+.parchment-shell {
+  position: relative;
+  min-height: 100vh;
+  background-color: #f7f6f2;
+}
+
+/* Crisp Architectural Grid (Matching Clean Paper Ledger Style) */
+.parchment-grid {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  background-image:
+    linear-gradient(to right, rgba(20, 25, 35, 0.042) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(20, 25, 35, 0.042) 1px, transparent 1px);
+  background-size: 32px 32px;
+  pointer-events: none;
+}
+
+/* Subtle Translucent Legal Background Watermark */
+.legal-bg-translucent {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  background-image: url("/images/legal-bg.jpg");
+  background-size: cover;
+  background-position: center top;
+  background-repeat: no-repeat;
+  opacity: 0.11;
+  filter: grayscale(40%) sepia(14%) contrast(1.05);
+  mix-blend-mode: multiply;
+  mask-image: linear-gradient(
+    180deg,
+    rgba(0, 0, 0, 0.95) 0%,
+    rgba(0, 0, 0, 0.55) 55%,
+    rgba(0, 0, 0, 0.25) 100%
+  );
+  -webkit-mask-image: linear-gradient(
+    180deg,
+    rgba(0, 0, 0, 0.95) 0%,
+    rgba(0, 0, 0, 0.55) 55%,
+    rgba(0, 0, 0, 0.25) 100%
+  );
+  pointer-events: none;
+}
+
+/* Clean Elevated Paper Card */
+.paper-card {
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid #e5e3dc;
+  box-shadow:
+    0 1px 2px rgba(15, 23, 42, 0.03),
+    0 12px 32px -16px rgba(15, 23, 42, 0.1);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+.paper-panel {
+  background: rgba(255, 255, 255, 0.82);
+  border: 1px solid #e5e3dc;
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
+/* Primary Institutional Navy CTA */
+.btn-navy {
+  background-color: #182d4f;
+  color: #ffffff;
+  border: 1px solid #182d4f;
+  transition: background-color 0.15s ease, transform 0.1s ease;
+}
+
+.btn-navy:hover:not(:disabled) {
+  background-color: #10203b;
+  border-color: #10203b;
+}
+
+.btn-navy:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+/* Secondary Clean Paper Button */
+.btn-outline {
+  background-color: #ffffff;
+  color: #1f2937;
+  border: 1px solid #dad7ce;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.btn-outline:hover:not(:disabled) {
+  background-color: #f4f2ec;
+  border-color: #bdb9ae;
+}
+
+.btn-outline:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+/* Chat Messages on Clean Paper */
+.chat-user {
+  background: #f5f4ef;
+  border: 1px solid #e5e3dc;
+  border-left: 3px solid #182d4f;
+  padding: 16px 20px;
+  border-radius: 10px;
+  margin-bottom: 14px;
+  line-height: 1.6;
+}
+
+.chat-assistant {
+  background: #ffffff;
+  border: 1px solid #e5e3dc;
+  border-left: 3px solid #0f766e;
+  padding: 20px 24px;
+  border-radius: 10px;
+  margin-bottom: 16px;
+  box-shadow: 0 2px 10px -4px rgba(15, 23, 42, 0.06);
+  line-height: 1.65;
+}
+
+.chat-translated {
+  border-left-color: #b45309;
+  background: #fffdf8;
+}
+
+pre,
+code {
+  font-family: var(--font-mono), "JetBrains Mono", monospace;
+}
+
+/* Editorial Light-Theme Markdown Typography */
+.legal-markdown h1,
+.legal-markdown h2,
+.legal-markdown h3 {
+  color: #141923;
+  font-family: var(--font-serif), "Newsreader", Georgia, serif;
+  font-weight: 600;
+  margin-top: 1.15rem;
+  margin-bottom: 0.5rem;
+  letter-spacing: -0.01em;
+}
+
+.legal-markdown h3 {
+  font-size: 1.2rem;
+  color: #182d4f;
+}
+
+.legal-markdown p {
+  margin-bottom: 0.7rem;
+  color: #374151;
+  line-height: 1.7;
+}
+
+.legal-markdown ul,
+.legal-markdown ol {
+  margin-left: 1.35rem;
+  margin-bottom: 0.85rem;
+  color: #374151;
+}
+
+.legal-markdown ul {
+  list-style-type: disc;
+}
+
+.legal-markdown ol {
+  list-style-type: decimal;
+}
+
+.legal-markdown li {
+  margin-bottom: 0.35rem;
+  line-height: 1.65;
+}
+
+.legal-markdown hr {
+  border: 0;
+  border-top: 1px solid #e6e4dd;
+  margin: 1.1rem 0;
+}
+
+.legal-markdown blockquote {
+  border-left: 3px solid #d97706;
+  background: #fffbeb;
+  padding: 0.7rem 1rem;
+  border-radius: 0 8px 8px 0;
+  margin: 0.85rem 0;
+  color: #78350f;
+  font-size: 0.9rem;
+}
+
+.legal-markdown blockquote p {
+  color: #78350f;
+  margin-bottom: 0.25rem;
+}
+
+.legal-markdown blockquote p:last-child {
+  margin-bottom: 0;
+}
+
+.legal-markdown code {
+  background: #f3f1eb;
+  border: 1px solid #e2dfd5;
+  padding: 0.1rem 0.4rem;
+  border-radius: 5px;
+  font-size: 0.85em;
+  color: #182d4f;
+}
+
+.legal-markdown a {
+  color: #182d4f;
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.legal-markdown strong {
+  color: #111827;
+  font-weight: 600;
+}
+
+.legal-markdown table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0.85rem 0;
+  font-size: 0.9rem;
+}
+
+.legal-markdown th,
+.legal-markdown td {
+  border: 1px solid #e5e3dc;
+  padding: 0.55rem 0.8rem;
+  text-align: left;
+}
+
+.legal-markdown th {
+  background: #f7f6f2;
+  color: #141923;
+  font-weight: 600;
+}
