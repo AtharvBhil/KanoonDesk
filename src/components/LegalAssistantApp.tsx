@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { ShieldCheck } from "lucide-react";
 import Navbar from "./Navbar";
 import OnboardingGuide from "./OnboardingGuide";
@@ -9,16 +9,28 @@ import SimplifierTab from "./SimplifierTab";
 import QnaTab from "./QnaTab";
 import ScenarioTab from "./ScenarioTab";
 import NoticeTab from "./NoticeTab";
-import type { CitizenScenario } from "@/lib/legal_knowledge";
-import type { ChatMessage, GeminiModelInfo } from "@/lib/gemini_engine";
 import {
-  UI_TRANSLATIONS,
+  LEGAL_JARGON_DICT,
+  type CitizenScenario,
+  type JargonEntry,
+} from "@/lib/legal_knowledge";
+import {
+  DEFAULT_MODEL,
+  type ChatMessage,
+  type GeminiModelInfo,
+} from "@/lib/gemini_engine";
+import {
+  UI_TRANSLATIONS_BASE,
+  getSyncUiTranslations,
+  loadUiTranslations,
   isValidAppLanguage,
   type AppLanguage,
+  type UIStrings,
 } from "@/lib/i18n";
 
 export interface InitialAppProps {
   scenarios: CitizenScenario[];
+  jargon?: JargonEntry[];
   models: GeminiModelInfo[];
   languages: Record<string, string>;
   disclaimer: string;
@@ -31,6 +43,8 @@ interface ApiErrorState {
   message: string;
   requiresApiKey?: boolean;
 }
+
+const REQUEST_TIMEOUT_MS = 180_000;
 
 function getNoticeDefaults(scenarioId: string) {
   if (scenarioId === "consumer_defective_goods") {
@@ -54,6 +68,26 @@ function getNoticeDefaults(scenarioId: string) {
         "1. Immediate payment of cheque amount ₹1,50,000 within 15 days.\n2. Notice that failure to pay will result in criminal prosecution under Section 138 NI Act.",
     };
   }
+  if (scenarioId === "builder_rera_delay") {
+    return {
+      matter: "Delay in Possession & Interest Claim under Section 18 RERA 2016",
+      amount: "₹40,00,000",
+      facts:
+        "Booked flat under Agreement for Sale with promised handover date 31st Dec 2024. Possession has been delayed by over 18 months without RERA delay interest.",
+      demands:
+        "1. Immediate handover of flat with Occupation Certificate or full refund with statutory RERA interest.\n2. Compensation for mental agony and rental expenses.",
+    };
+  }
+  if (scenarioId === "cyber_financial_fraud") {
+    return {
+      matter: "Unauthorized Electronic Debit & RBI Zero-Liability Dispute",
+      amount: "₹50,000",
+      facts:
+        "Unauthorized UPI/net-banking debit occurred due to third-party phishing. Reported immediately to National Cyber Helpline 1930 and Home Bank Branch within 3 working days.",
+      demands:
+        "1. Reversal/shadow credit of ₹50,000 under RBI Zero Liability Circular.\n2. Preservation of recipient bank trail and CCTV/IP logs.",
+    };
+  }
   return {
     matter: "Refund of Withheld Security Deposit & Breach of Lease",
     amount: "₹64,000",
@@ -64,8 +98,10 @@ function getNoticeDefaults(scenarioId: string) {
   };
 }
 
-function makeInitialGreeting(lang: AppLanguage, docTitle: string): ChatMessage {
-  const strings = UI_TRANSLATIONS[lang];
+function makeInitialGreeting(
+  strings: UIStrings,
+  docTitle: string
+): ChatMessage {
   const content = docTitle
     ? strings.qna.initialGreetingWithDoc(docTitle, strings.footer.disclaimer)
     : strings.qna.initialGreetingNoDoc(strings.footer.disclaimer);
@@ -74,24 +110,44 @@ function makeInitialGreeting(lang: AppLanguage, docTitle: string): ChatMessage {
 
 export default function LegalAssistantApp({
   scenarios,
+  jargon = LEGAL_JARGON_DICT,
   models,
   languages,
   hasServerKey,
 }: InitialAppProps) {
-  // No pre-uploaded leases: starts clean until user uploads a PDF/TXT
   const [activeDocTitle, setActiveDocTitle] = useState("");
   const [activeDocText, setActiveDocText] = useState("");
   const [activeDocUnrelated, setActiveDocUnrelated] = useState(false);
 
   const [selectedLanguage, setSelectedLanguage] = useState<AppLanguage>("en");
-  const t = UI_TRANSLATIONS[selectedLanguage];
+  const [t, setT] = useState<UIStrings>(UI_TRANSLATIONS_BASE.en);
 
   const [selectedModel, setSelectedModel] = useState(
-    models[0]?.id ?? "gemini-3.8-flash"
+    models[0]?.id ?? DEFAULT_MODEL
   );
   const [userApiKey, setUserApiKey] = useState("");
   const [serverKeySaved, setServerKeySaved] = useState(hasServerKey);
   const [settingsOpen, setSettingsOpen] = useState(false);
+
+  const tabButtonRefs = useRef<Record<MainTab, HTMLButtonElement | null>>({
+    simplifier: null,
+    qna: null,
+    scenario: null,
+    notice: null,
+  });
+
+  const applyLanguageStrings = useCallback(
+    async (lang: AppLanguage, docTitle: string) => {
+      const loaded = await loadUiTranslations(lang);
+      setT(loaded);
+      setChatHistory((prev) =>
+        prev.length <= 1 && prev[0]?.role === "assistant"
+          ? [makeInitialGreeting(loaded, docTitle)]
+          : prev
+      );
+    },
+    []
+  );
 
   useEffect(() => {
     try {
@@ -104,11 +160,18 @@ export default function LegalAssistantApp({
       const savedLang = localStorage.getItem("kanoondesk_language");
       if (savedLang && isValidAppLanguage(savedLang)) {
         setSelectedLanguage(savedLang);
+        void applyLanguageStrings(savedLang, "");
       }
     } catch {
       // ignore storage errors
     }
-  }, [models]);
+  }, [models, applyLanguageStrings]);
+
+  useEffect(() => {
+    if (typeof document !== "undefined") {
+      document.documentElement.lang = selectedLanguage;
+    }
+  }, [selectedLanguage]);
 
   const handleApiKeyChange = (key: string) => {
     setUserApiKey(key);
@@ -176,7 +239,7 @@ export default function LegalAssistantApp({
 
   // Tab 2: Q&A
   const [chatHistory, setChatHistory] = useState<ChatMessage[]>(() => [
-    makeInitialGreeting("en", ""),
+    makeInitialGreeting(UI_TRANSLATIONS_BASE.en, ""),
   ]);
   const [chatInput, setChatInput] = useState("");
   const [chatLoading, setChatLoading] = useState(false);
@@ -245,12 +308,17 @@ export default function LegalAssistantApp({
     } catch {
       // ignore storage errors
     }
-    // Keep initial welcome greeting localized if user hasn't started chatting yet
-    setChatHistory((prev) =>
-      prev.length <= 1 && prev[0]?.role === "assistant"
-        ? [makeInitialGreeting(lang, activeDocTitle)]
-        : prev
-    );
+    const syncStrings = getSyncUiTranslations(lang);
+    if (lang in UI_TRANSLATIONS_BASE) {
+      setT(syncStrings);
+      setChatHistory((prev) =>
+        prev.length <= 1 && prev[0]?.role === "assistant"
+          ? [makeInitialGreeting(syncStrings, activeDocTitle)]
+          : prev
+      );
+    } else {
+      void applyLanguageStrings(lang, activeDocTitle);
+    }
   };
 
   const handleDocumentActivated = (
@@ -265,13 +333,13 @@ export default function LegalAssistantApp({
     setTranslatedSimplification(null);
     setChatHistory((prev) =>
       prev.length <= 1 && prev[0]?.role === "assistant"
-        ? [makeInitialGreeting(selectedLanguage, title)]
+        ? [makeInitialGreeting(t, title)]
         : prev
     );
   };
 
   const handleResetSession = () => {
-    setChatHistory([makeInitialGreeting(selectedLanguage, activeDocTitle)]);
+    setChatHistory([makeInitialGreeting(t, activeDocTitle)]);
     setSimplificationText(null);
     setScenarioText(null);
     setLegalNoticeDraft(null);
@@ -324,13 +392,26 @@ export default function LegalAssistantApp({
     }
   };
 
-  const postJsonWithTimeout = async (
+  /**
+   * Shared API POST runner with timeout, consistent error reporting, and loading flags.
+   */
+  const executeApiPost = async <T extends { success?: boolean; error?: string; requiresApiKey?: boolean }>(
     url: string,
     payload: unknown,
-    timeoutMs: number = 180000
+    opts: {
+      setLoading: (v: boolean) => void;
+      setError: (err: ApiErrorState | null) => void;
+      fallbackError: string;
+      timeoutMessage?: string;
+      onSuccess: (data: T) => void;
+      onFailure?: () => void;
+    }
   ) => {
+    opts.setLoading(true);
+    opts.setError(null);
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+
     try {
       const res = await fetch(url, {
         method: "POST",
@@ -338,88 +419,83 @@ export default function LegalAssistantApp({
         body: JSON.stringify(payload),
         signal: controller.signal,
       });
-      const data = await res.json();
-      return { res, data };
+      const data = (await res.json()) as T;
+      if (!res.ok || !data.success) {
+        opts.onFailure?.();
+        opts.setError({
+          message: data.error || opts.fallbackError,
+          requiresApiKey: data.requiresApiKey,
+        });
+        return;
+      }
+      opts.onSuccess(data);
+    } catch (err) {
+      opts.onFailure?.();
+      const isAbort = err instanceof Error && err.name === "AbortError";
+      opts.setError({
+        message: isAbort
+          ? opts.timeoutMessage ||
+            "Request timed out after 3 minutes due to high Gemini server load. Please try again."
+          : err instanceof Error
+            ? err.message
+            : "Network error",
+      });
     } finally {
       clearTimeout(timer);
+      opts.setLoading(false);
     }
   };
 
   // Tab 1 Handlers
   const handleSimplify = async () => {
     if (!activeDocText.trim()) return;
-    setSimplifyLoading(true);
-    setSimplifyError(null);
-    try {
-      const { res, data } = await postJsonWithTimeout("/api/simplify", {
+    await executeApiPost<{ success?: boolean; text: string; error?: string; requiresApiKey?: boolean }>(
+      "/api/simplify",
+      {
         documentText: activeDocText,
         apiKey: userApiKey || null,
         modelName: selectedModel,
-      });
-      if (!res.ok || !data.success) {
-        setSimplifyError({
-          message: data.error || "Failed to simplify document.",
-          requiresApiKey: data.requiresApiKey,
-        });
-        return;
+      },
+      {
+        setLoading: setSimplifyLoading,
+        setError: setSimplifyError,
+        fallbackError: "Failed to simplify document.",
+        onSuccess: (data) => {
+          setSimplificationText(data.text);
+          setTranslatedSimplification(null);
+        },
       }
-      setSimplificationText(data.text);
-      setTranslatedSimplification(null);
-    } catch (err) {
-      const isAbort = err instanceof Error && err.name === "AbortError";
-      setSimplifyError({
-        message: isAbort
-          ? "Request timed out after 3 minutes due to high Gemini server load. Please try again."
-          : err instanceof Error
-            ? err.message
-            : "Network error",
-      });
-    } finally {
-      setSimplifyLoading(false);
-    }
+    );
   };
 
   const handleTranslateSummary = async (targetLang: AppLanguage) => {
     if (!simplificationText) return;
-    setTranslateSummaryLoading(true);
-    setSimplifyError(null);
-    try {
-      const { res, data } = await postJsonWithTimeout("/api/translate", {
+    await executeApiPost<{ success?: boolean; translated_text: string; error?: string; requiresApiKey?: boolean }>(
+      "/api/translate",
+      {
         text: simplificationText,
         targetLanguage: targetLang,
         apiKey: userApiKey || null,
         modelName: selectedModel,
-      });
-      if (!res.ok || !data.success) {
-        setSimplifyError({
-          message: data.error || "Translation failed.",
-          requiresApiKey: data.requiresApiKey,
-        });
-        return;
+      },
+      {
+        setLoading: setTranslateSummaryLoading,
+        setError: setSimplifyError,
+        fallbackError: "Translation failed.",
+        onSuccess: (data) => {
+          setTranslatedSimplification({
+            lang: targetLang,
+            text: data.translated_text,
+          });
+        },
       }
-      setTranslatedSimplification({
-        lang: targetLang,
-        text: data.translated_text,
-      });
-    } catch (err) {
-      const isAbort = err instanceof Error && err.name === "AbortError";
-      setSimplifyError({
-        message: isAbort
-          ? "Translation timed out after 3 minutes due to high Gemini server load. Please try again."
-          : err instanceof Error
-            ? err.message
-            : "Network error during translation",
-      });
-    } finally {
-      setTranslateSummaryLoading(false);
-    }
+    );
   };
 
   // Tab 2 Handlers
   const sendLegalQuery = async (queryText: string) => {
     const trimmed = queryText.trim();
     if (!trimmed || chatLoading) return;
-    setQnaError(null);
     const previousHistory = chatHistory;
     const updatedHistory: ChatMessage[] = [
       ...chatHistory,
@@ -427,42 +503,32 @@ export default function LegalAssistantApp({
     ];
     setChatHistory(updatedHistory);
     setChatInput("");
-    setChatLoading(true);
-    try {
-      const { res, data } = await postJsonWithTimeout("/api/qna", {
+
+    await executeApiPost<{ success?: boolean; answer: string; error?: string; requiresApiKey?: boolean }>(
+      "/api/qna",
+      {
         userQuery: trimmed,
         documentContext: activeDocText,
         chatHistory: updatedHistory,
         apiKey: userApiKey || null,
         modelName: selectedModel,
-      });
-      if (!res.ok || !data.success) {
-        setChatHistory(previousHistory);
-        setChatInput(trimmed);
-        setQnaError({
-          message: data.error || "Failed to get answer from Gemini API.",
-          requiresApiKey: data.requiresApiKey,
-        });
-        return;
+      },
+      {
+        setLoading: setChatLoading,
+        setError: setQnaError,
+        fallbackError: "Failed to get answer from Gemini API.",
+        onFailure: () => {
+          setChatHistory(previousHistory);
+          setChatInput(trimmed);
+        },
+        onSuccess: (data) => {
+          setChatHistory((prev) => [
+            ...prev,
+            { role: "assistant", content: data.answer },
+          ]);
+        },
       }
-      setChatHistory((prev) => [
-        ...prev,
-        { role: "assistant", content: data.answer },
-      ]);
-    } catch (err) {
-      setChatHistory(previousHistory);
-      setChatInput(trimmed);
-      const isAbort = err instanceof Error && err.name === "AbortError";
-      setQnaError({
-        message: isAbort
-          ? "Request timed out. Please try again."
-          : err instanceof Error
-            ? err.message
-            : "Network error",
-      });
-    } finally {
-      setChatLoading(false);
-    }
+    );
   };
 
   const handleTranslateLatestChat = async (targetLang: AppLanguage) => {
@@ -474,39 +540,34 @@ export default function LegalAssistantApp({
       }
     }
     if (targetIdx === -1) return;
-    setTranslateChatLoading(true);
-    setQnaError(null);
-    try {
-      const { res, data } = await postJsonWithTimeout("/api/translate", {
+
+    await executeApiPost<{ success?: boolean; translated_text: string; error?: string; requiresApiKey?: boolean }>(
+      "/api/translate",
+      {
         text: chatHistory[targetIdx].content,
         targetLanguage: targetLang,
         apiKey: userApiKey || null,
         modelName: selectedModel,
-      });
-      if (!res.ok || !data.success) {
-        setQnaError({
-          message: data.error || "Translation failed.",
-          requiresApiKey: data.requiresApiKey,
-        });
-        return;
+      },
+      {
+        setLoading: setTranslateChatLoading,
+        setError: setQnaError,
+        fallbackError: "Translation failed.",
+        onSuccess: (data) => {
+          setChatHistory((prev) =>
+            prev.map((m, idx) =>
+              idx === targetIdx
+                ? {
+                    ...m,
+                    translated: data.translated_text,
+                    translatedLang: targetLang,
+                  }
+                : m
+            )
+          );
+        },
       }
-      setChatHistory((prev) =>
-        prev.map((m, idx) =>
-          idx === targetIdx ? { ...m, translated: data.translated_text } : m
-        )
-      );
-    } catch (err) {
-      const isAbort = err instanceof Error && err.name === "AbortError";
-      setQnaError({
-        message: isAbort
-          ? "Translation timed out after 90s. Please try again."
-          : err instanceof Error
-            ? err.message
-            : "Network error during translation",
-      });
-    } finally {
-      setTranslateChatLoading(false);
-    }
+    );
   };
 
   // Tab 3 Handlers
@@ -516,76 +577,54 @@ export default function LegalAssistantApp({
       return;
     }
     setScenarioWarning(null);
-    setScenarioError(null);
-    setScenarioLoading(true);
-    try {
-      const { res, data } = await postJsonWithTimeout("/api/scenario", {
+    await executeApiPost<{ success?: boolean; text: string; error?: string; requiresApiKey?: boolean }>(
+      "/api/scenario",
+      {
         problemDescription: description,
         apiKey: userApiKey || null,
         modelName: selectedModel,
-      });
-      if (!res.ok || !data.success) {
-        setScenarioError({
-          message: data.error || "Failed to generate procedure roadmap.",
-          requiresApiKey: data.requiresApiKey,
-        });
-        return;
+      },
+      {
+        setLoading: setScenarioLoading,
+        setError: setScenarioError,
+        fallbackError: "Failed to generate procedure roadmap.",
+        onSuccess: (data) => {
+          setScenarioText(data.text);
+          setTranslatedScenario(null);
+        },
       }
-      setScenarioText(data.text);
-      setTranslatedScenario(null);
-    } catch (err) {
-      const isAbort = err instanceof Error && err.name === "AbortError";
-      setScenarioError({
-        message: isAbort
-          ? "Request timed out after 90s. Please try again."
-          : err instanceof Error
-            ? err.message
-            : "Network error",
-      });
-    } finally {
-      setScenarioLoading(false);
-    }
+    );
   };
 
   const handleTranslateScenario = async (targetLang: AppLanguage) => {
     if (!scenarioText) return;
-    setTranslateScenarioLoading(true);
-    setScenarioError(null);
-    try {
-      const { res, data } = await postJsonWithTimeout("/api/translate", {
+    await executeApiPost<{ success?: boolean; translated_text: string; error?: string; requiresApiKey?: boolean }>(
+      "/api/translate",
+      {
         text: scenarioText,
         targetLanguage: targetLang,
         apiKey: userApiKey || null,
         modelName: selectedModel,
-      });
-      if (!res.ok || !data.success) {
-        setScenarioError({
-          message: data.error || "Translation failed.",
-          requiresApiKey: data.requiresApiKey,
-        });
-        return;
+      },
+      {
+        setLoading: setTranslateScenarioLoading,
+        setError: setScenarioError,
+        fallbackError: "Translation failed.",
+        onSuccess: (data) => {
+          setTranslatedScenario({
+            lang: targetLang,
+            text: data.translated_text,
+          });
+        },
       }
-      setTranslatedScenario({ lang: targetLang, text: data.translated_text });
-    } catch (err) {
-      const isAbort = err instanceof Error && err.name === "AbortError";
-      setScenarioError({
-        message: isAbort
-          ? "Translation timed out after 90s. Please try again."
-          : err instanceof Error
-            ? err.message
-            : "Network error during translation",
-      });
-    } finally {
-      setTranslateScenarioLoading(false);
-    }
+    );
   };
 
   // Tab 4 Handlers
   const handleGenerateNotice = async () => {
-    setNoticeLoading(true);
-    setNoticeError(null);
-    try {
-      const { res, data } = await postJsonWithTimeout("/api/notice", {
+    await executeApiPost<{ success?: boolean; notice_text: string; error?: string; requiresApiKey?: boolean }>(
+      "/api/notice",
+      {
         scenarioTitle: noticeMatter,
         senderName: senderInfo,
         recipientName: recipientInfo,
@@ -594,85 +633,84 @@ export default function LegalAssistantApp({
         demands: demandsInput,
         apiKey: userApiKey || null,
         modelName: selectedModel,
-      });
-      if (!res.ok || !data.success) {
-        setNoticeError({
-          message: data.error || "Failed to generate legal notice.",
-          requiresApiKey: data.requiresApiKey,
-        });
-        return;
+      },
+      {
+        setLoading: setNoticeLoading,
+        setError: setNoticeError,
+        fallbackError: "Failed to generate legal notice.",
+        onSuccess: (data) => {
+          setLegalNoticeDraft(data.notice_text);
+          setTranslatedNotice(null);
+        },
       }
-      setLegalNoticeDraft(data.notice_text);
-      setTranslatedNotice(null);
-    } catch (err) {
-      const isAbort = err instanceof Error && err.name === "AbortError";
-      setNoticeError({
-        message: isAbort
-          ? "Request timed out after 90s. Please try again."
-          : err instanceof Error
-            ? err.message
-            : "Network error",
-      });
-    } finally {
-      setNoticeLoading(false);
-    }
+    );
   };
 
   const handleTranslateNotice = async (targetLang: AppLanguage) => {
     if (!legalNoticeDraft) return;
-    setTranslateNoticeLoading(true);
-    setNoticeError(null);
-    try {
-      const { res, data } = await postJsonWithTimeout("/api/translate", {
+    await executeApiPost<{ success?: boolean; translated_text: string; error?: string; requiresApiKey?: boolean }>(
+      "/api/translate",
+      {
         text: legalNoticeDraft,
         targetLanguage: targetLang,
         apiKey: userApiKey || null,
         modelName: selectedModel,
-      });
-      if (!res.ok || !data.success) {
-        setNoticeError({
-          message: data.error || "Translation failed.",
-          requiresApiKey: data.requiresApiKey,
-        });
-        return;
+      },
+      {
+        setLoading: setTranslateNoticeLoading,
+        setError: setNoticeError,
+        fallbackError: "Translation failed.",
+        onSuccess: (data) => {
+          setTranslatedNotice({
+            lang: targetLang,
+            text: data.translated_text,
+          });
+        },
       }
-      setTranslatedNotice({ lang: targetLang, text: data.translated_text });
-    } catch (err) {
-      const isAbort = err instanceof Error && err.name === "AbortError";
-      setNoticeError({
-        message: isAbort
-          ? "Translation timed out after 90s. Please try again."
-          : err instanceof Error
-            ? err.message
-            : "Network error during translation",
-      });
-    } finally {
-      setTranslateNoticeLoading(false);
-    }
+    );
   };
 
-  const workflowTabs = [
+  const workflowTabs: Array<{ id: MainTab; step: string; title: string }> = [
     {
-      id: "simplifier" as const,
+      id: "simplifier",
       step: t.hero.tabs.simplifier.step,
       title: t.hero.tabs.simplifier.title,
     },
     {
-      id: "qna" as const,
+      id: "qna",
       step: t.hero.tabs.qna.step,
       title: t.hero.tabs.qna.title,
     },
     {
-      id: "scenario" as const,
+      id: "scenario",
       step: t.hero.tabs.scenario.step,
       title: t.hero.tabs.scenario.title,
     },
     {
-      id: "notice" as const,
+      id: "notice",
       step: t.hero.tabs.notice.step,
       title: t.hero.tabs.notice.title,
     },
   ];
+
+  const handleTabKeyDown = (
+    e: React.KeyboardEvent<HTMLButtonElement>,
+    currentIndex: number
+  ) => {
+    const count = workflowTabs.length;
+    let nextIdx: number | null = null;
+    if (e.key === "ArrowRight") nextIdx = (currentIndex + 1) % count;
+    else if (e.key === "ArrowLeft") nextIdx = (currentIndex - 1 + count) % count;
+    else if (e.key === "Home") nextIdx = 0;
+    else if (e.key === "End") nextIdx = count - 1;
+
+    if (nextIdx !== null) {
+      e.preventDefault();
+      const nextTab = workflowTabs[nextIdx];
+      setActiveTab(nextTab.id);
+      tabButtonRefs.current[nextTab.id]?.focus();
+    }
+  };
 
   return (
     <>
@@ -695,6 +733,7 @@ export default function LegalAssistantApp({
       />
 
       <main
+        id="main-content"
         dir={selectedLanguage === "ur" ? "rtl" : "ltr"}
         className="mx-auto max-w-[1160px] px-5 pt-10 pb-16"
       >
@@ -703,13 +742,17 @@ export default function LegalAssistantApp({
            =================================================================== */}
         <section className="mb-8">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <span className="inline-flex items-center gap-2 rounded-md border border-[#E0DDD5] bg-white px-3 py-1 font-mono-label text-[0.7rem] font-medium tracking-[0.08em] text-[#4B5563] uppercase shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
-              <ShieldCheck size={13} className="text-[#182D4F]" />
+            <span className="inline-flex items-center gap-2 rounded-md border border-[#E0DDD5] bg-white px-3 py-1 font-mono-label text-[0.7rem] font-medium tracking-[0.08em] text-[#374151] uppercase shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
+              <ShieldCheck
+                size={13}
+                className="text-[#182D4F]"
+                aria-hidden="true"
+              />
               {t.hero.eyebrow}
             </span>
 
             {isApiReady ? (
-              <span className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 font-mono-label text-[0.7rem] font-medium text-emerald-800">
+              <span className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 font-mono-label text-[0.7rem] font-medium text-emerald-900">
                 {t.hero.apiReady} • {activeModelObj?.label ?? selectedModel}
               </span>
             ) : (
@@ -729,23 +772,31 @@ export default function LegalAssistantApp({
             {t.hero.headlineLine2}
           </h1>
 
-          <p className="mt-4 max-w-2xl text-[0.98rem] leading-[1.65] text-[#4B5563]">
+          <p className="mt-4 max-w-2xl text-[0.98rem] leading-[1.65] text-[#374151]">
             {t.hero.subtitle}
           </p>
 
           {/* 4-Column Numbered Editorial Workflow Strip */}
           <div
             role="tablist"
+            aria-label="Legal assistance tools"
             className="mt-8 grid grid-cols-2 gap-4 border-t border-b border-[#E5E3DC] pt-5 sm:grid-cols-4"
           >
-            {workflowTabs.map((tab) => {
+            {workflowTabs.map((tab, idx) => {
               const isSelected = activeTab === tab.id;
               return (
                 <button
                   key={tab.id}
+                  id={`tab-${tab.id}`}
+                  ref={(el) => {
+                    tabButtonRefs.current[tab.id] = el;
+                  }}
                   type="button"
                   role="tab"
                   aria-selected={isSelected}
+                  aria-controls={`panel-${tab.id}`}
+                  tabIndex={isSelected ? 0 : -1}
+                  onKeyDown={(e) => handleTabKeyDown(e, idx)}
                   onClick={() => setActiveTab(tab.id)}
                   className={`group relative -mb-px pb-3.5 text-left transition-colors cursor-pointer ${
                     isSelected
@@ -757,7 +808,7 @@ export default function LegalAssistantApp({
                     className={`font-mono-label text-[0.68rem] font-medium tracking-[0.06em] uppercase ${
                       isSelected
                         ? "text-[#182D4F]"
-                        : "text-[#6B7280] group-hover:text-[#374151]"
+                        : "text-[#525A65] group-hover:text-[#374151]"
                     }`}
                   >
                     {tab.step}
@@ -766,7 +817,7 @@ export default function LegalAssistantApp({
                     className={`mt-1 text-[0.95rem] font-semibold ${
                       isSelected
                         ? "text-[#141923]"
-                        : "text-[#4B5563] group-hover:text-[#141923]"
+                        : "text-[#374151] group-hover:text-[#141923]"
                     }`}
                   >
                     {tab.title}
@@ -777,7 +828,7 @@ export default function LegalAssistantApp({
           </div>
         </section>
 
-        <OnboardingGuide t={t.guide} />
+        <OnboardingGuide t={t.guide} jargon={jargon} />
 
         {(activeTab === "simplifier" || activeTab === "qna") && (
           <DocumentWorkspace
@@ -793,117 +844,132 @@ export default function LegalAssistantApp({
           />
         )}
 
-        {activeTab === "simplifier" && (
-          <SimplifierTab
-            activeDocTitle={activeDocTitle}
-            activeDocUnrelated={activeDocUnrelated}
-            wordCount={wordCount}
-            selectedLanguage={selectedLanguage}
-            languages={languages}
-            userApiKey={userApiKey}
-            t={t.simplifier}
-            tTts={t.tts}
-            tErrors={t.errors}
-            simplificationText={simplificationText}
-            translatedSimplification={translatedSimplification}
-            simplifyLoading={simplifyLoading}
-            translateLoading={translateSummaryLoading}
-            pdfDownloadingKey={pdfDownloadingKey}
-            apiError={simplifyError}
-            onDismissError={() => setSimplifyError(null)}
-            onReportError={(err) => setSimplifyError(err)}
-            onOpenSettings={() => setSettingsOpen(true)}
-            onSimplify={handleSimplify}
-            onTranslate={handleTranslateSummary}
-            onDownloadPdf={downloadPdf}
-          />
-        )}
+        <div
+          role="tabpanel"
+          id={`panel-${activeTab}`}
+          aria-labelledby={`tab-${activeTab}`}
+        >
+          {activeTab === "simplifier" && (
+            <SimplifierTab
+              activeDocTitle={activeDocTitle}
+              activeDocUnrelated={activeDocUnrelated}
+              wordCount={wordCount}
+              selectedLanguage={selectedLanguage}
+              languages={languages}
+              userApiKey={userApiKey}
+              t={t.simplifier}
+              tTts={t.tts}
+              tErrors={t.errors}
+              simplificationText={simplificationText}
+              translatedSimplification={translatedSimplification}
+              simplifyLoading={simplifyLoading}
+              translateLoading={translateSummaryLoading}
+              pdfDownloadingKey={pdfDownloadingKey}
+              apiError={simplifyError}
+              onDismissError={() => setSimplifyError(null)}
+              onReportError={(err) => setSimplifyError(err)}
+              onOpenSettings={() => setSettingsOpen(true)}
+              onSimplify={handleSimplify}
+              onTranslate={handleTranslateSummary}
+              onDownloadPdf={downloadPdf}
+            />
+          )}
 
-        {activeTab === "qna" && (
-          <QnaTab
-            hasActiveDoc={Boolean(activeDocTitle)}
-            chatHistory={chatHistory}
-            chatInput={chatInput}
-            setChatInput={setChatInput}
-            chatLoading={chatLoading}
-            translateLoading={translateChatLoading}
-            selectedLanguage={selectedLanguage}
-            languages={languages}
-            t={t.qna}
-            tErrors={t.errors}
-            pdfDownloadingKey={pdfDownloadingKey}
-            apiError={qnaError}
-            onDismissError={() => setQnaError(null)}
-            onOpenSettings={() => setSettingsOpen(true)}
-            onSendQuery={sendLegalQuery}
-            onTranslateLatest={handleTranslateLatestChat}
-            onDownloadPdf={downloadPdf}
-          />
-        )}
+          {activeTab === "qna" && (
+            <QnaTab
+              hasActiveDoc={Boolean(activeDocTitle)}
+              chatHistory={chatHistory}
+              chatInput={chatInput}
+              setChatInput={setChatInput}
+              chatLoading={chatLoading}
+              translateLoading={translateChatLoading}
+              selectedLanguage={selectedLanguage}
+              languages={languages}
+              userApiKey={userApiKey}
+              t={t.qna}
+              tTts={t.tts}
+              tErrors={t.errors}
+              pdfDownloadingKey={pdfDownloadingKey}
+              apiError={qnaError}
+              onDismissError={() => setQnaError(null)}
+              onReportError={(err) => setQnaError(err)}
+              onOpenSettings={() => setSettingsOpen(true)}
+              onSendQuery={sendLegalQuery}
+              onTranslateLatest={handleTranslateLatestChat}
+              onDownloadPdf={downloadPdf}
+            />
+          )}
 
-        {activeTab === "scenario" && (
-          <ScenarioTab
-            scenarios={scenarios}
-            scenarioMode={scenarioMode}
-            setScenarioMode={setScenarioMode}
-            selectedScenarioId={selectedScenarioId}
-            onScenarioChange={handleScenarioSelectionChange}
-            customProblemText={customProblemText}
-            setCustomProblemText={setCustomProblemText}
-            scenarioWarning={scenarioWarning}
-            scenarioText={scenarioText}
-            translatedScenario={translatedScenario}
-            scenarioLoading={scenarioLoading}
-            translateLoading={translateScenarioLoading}
-            selectedLanguage={selectedLanguage}
-            languages={languages}
-            t={t.scenario}
-            tErrors={t.errors}
-            pdfDownloadingKey={pdfDownloadingKey}
-            apiError={scenarioError}
-            onDismissError={() => setScenarioError(null)}
-            onOpenSettings={() => setSettingsOpen(true)}
-            onRunScenario={handleRunScenario}
-            onTranslate={handleTranslateScenario}
-            onDownloadPdf={downloadPdf}
-          />
-        )}
+          {activeTab === "scenario" && (
+            <ScenarioTab
+              scenarios={scenarios}
+              scenarioMode={scenarioMode}
+              setScenarioMode={setScenarioMode}
+              selectedScenarioId={selectedScenarioId}
+              onScenarioChange={handleScenarioSelectionChange}
+              customProblemText={customProblemText}
+              setCustomProblemText={setCustomProblemText}
+              scenarioWarning={scenarioWarning}
+              scenarioText={scenarioText}
+              translatedScenario={translatedScenario}
+              scenarioLoading={scenarioLoading}
+              translateLoading={translateScenarioLoading}
+              selectedLanguage={selectedLanguage}
+              languages={languages}
+              userApiKey={userApiKey}
+              t={t.scenario}
+              tTts={t.tts}
+              tErrors={t.errors}
+              pdfDownloadingKey={pdfDownloadingKey}
+              apiError={scenarioError}
+              onDismissError={() => setScenarioError(null)}
+              onReportError={(err) => setScenarioError(err)}
+              onOpenSettings={() => setSettingsOpen(true)}
+              onRunScenario={handleRunScenario}
+              onTranslate={handleTranslateScenario}
+              onDownloadPdf={downloadPdf}
+            />
+          )}
 
-        {activeTab === "notice" && (
-          <NoticeTab
-            noticeMatter={noticeMatter}
-            setNoticeMatter={setNoticeMatter}
-            senderInfo={senderInfo}
-            setSenderInfo={setSenderInfo}
-            recipientInfo={recipientInfo}
-            setRecipientInfo={setRecipientInfo}
-            claimAmt={claimAmt}
-            setClaimAmt={setClaimAmt}
-            factsInput={factsInput}
-            setFactsInput={setFactsInput}
-            demandsInput={demandsInput}
-            setDemandsInput={setDemandsInput}
-            legalNoticeDraft={legalNoticeDraft}
-            translatedNotice={translatedNotice}
-            noticeLoading={noticeLoading}
-            translateLoading={translateNoticeLoading}
-            selectedLanguage={selectedLanguage}
-            languages={languages}
-            t={t.notice}
-            tErrors={t.errors}
-            pdfDownloadingKey={pdfDownloadingKey}
-            apiError={noticeError}
-            onDismissError={() => setNoticeError(null)}
-            onOpenSettings={() => setSettingsOpen(true)}
-            onGenerateNotice={handleGenerateNotice}
-            onTranslate={handleTranslateNotice}
-            onDownloadPdf={downloadPdf}
-          />
-        )}
+          {activeTab === "notice" && (
+            <NoticeTab
+              noticeMatter={noticeMatter}
+              setNoticeMatter={setNoticeMatter}
+              senderInfo={senderInfo}
+              setSenderInfo={setSenderInfo}
+              recipientInfo={recipientInfo}
+              setRecipientInfo={setRecipientInfo}
+              claimAmt={claimAmt}
+              setClaimAmt={setClaimAmt}
+              factsInput={factsInput}
+              setFactsInput={setFactsInput}
+              demandsInput={demandsInput}
+              setDemandsInput={setDemandsInput}
+              legalNoticeDraft={legalNoticeDraft}
+              translatedNotice={translatedNotice}
+              noticeLoading={noticeLoading}
+              translateLoading={translateNoticeLoading}
+              selectedLanguage={selectedLanguage}
+              languages={languages}
+              userApiKey={userApiKey}
+              t={t.notice}
+              tTts={t.tts}
+              tErrors={t.errors}
+              pdfDownloadingKey={pdfDownloadingKey}
+              apiError={noticeError}
+              onDismissError={() => setNoticeError(null)}
+              onReportError={(err) => setNoticeError(err)}
+              onOpenSettings={() => setSettingsOpen(true)}
+              onGenerateNotice={handleGenerateNotice}
+              onTranslate={handleTranslateNotice}
+              onDownloadPdf={downloadPdf}
+            />
+          )}
+        </div>
 
-        <footer className="mt-12 border-t border-[#E5E3DC] pt-6 text-center text-xs text-[#6B7280]">
+        <footer className="mt-12 border-t border-[#E5E3DC] pt-6 text-center text-xs text-[#525A65]">
           <div className="font-medium text-[#374151]">{t.footer.tagline}</div>
-          <p className="mx-auto mt-1.5 max-w-3xl leading-relaxed text-[#6B7280]">
+          <p className="mx-auto mt-1.5 max-w-3xl leading-relaxed text-[#525A65]">
             {t.footer.disclaimer}
           </p>
         </footer>

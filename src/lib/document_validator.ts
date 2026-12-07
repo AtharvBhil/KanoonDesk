@@ -129,6 +129,19 @@ const DISPUTE_EVIDENCE_TERMS = [
   "developer",
 ];
 
+function compileTermMatchers(terms: readonly string[]) {
+  return terms.map((term) => {
+    const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return { term, regex: new RegExp(`\\b${escaped}\\b`, "i") };
+  });
+}
+
+const LEGAL_CORE_MATCHERS = compileTermMatchers(LEGAL_CORE_TERMS);
+const DISPUTE_EVIDENCE_MATCHERS = compileTermMatchers(DISPUTE_EVIDENCE_TERMS);
+
+/**
+ * Validates extracted document text for readability and Indian legal/dispute relevance.
+ */
 export function validateLegalDocument(
   rawText: string,
   fileName: string = "Document"
@@ -157,15 +170,12 @@ export function validateLegalDocument(
   }
 
   const lower = trimmed.toLowerCase();
-  const matchedCore = LEGAL_CORE_TERMS.filter((term) => {
-    const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    return new RegExp(`\\b${escaped}\\b`, "i").test(lower);
-  });
-
-  const matchedEvidence = DISPUTE_EVIDENCE_TERMS.filter((term) => {
-    const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    return new RegExp(`\\b${escaped}\\b`, "i").test(lower);
-  });
+  const matchedCore = LEGAL_CORE_MATCHERS.filter((m) => m.regex.test(lower)).map(
+    (m) => m.term
+  );
+  const matchedEvidence = DISPUTE_EVIDENCE_MATCHERS.filter((m) =>
+    m.regex.test(lower)
+  ).map((m) => m.term);
 
   const allMatched = Array.from(new Set([...matchedCore, ...matchedEvidence]));
 

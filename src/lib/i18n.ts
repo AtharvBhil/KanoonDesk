@@ -1,5 +1,3 @@
-import { INDIC_UI_TRANSLATIONS } from "./i18n_indic";
-
 export type AppLanguage =
   | "en"
   | "hi"
@@ -204,7 +202,7 @@ export interface UIStrings {
   };
 }
 
-export const UI_TRANSLATIONS: Record<AppLanguage, UIStrings> = {
+export const UI_TRANSLATIONS_BASE: Record<"en" | "mr" | "hi", UIStrings> = {
   en: {
     navbar: {
       apiSettings: "API Settings",
@@ -869,6 +867,27 @@ export const UI_TRANSLATIONS: Record<AppLanguage, UIStrings> = {
         "यह टूल केवल शैक्षिक और सूचनात्मक जागरूकता के लिए है और औपचारिक कानूनी सलाह नहीं है। यह प्लेटफ़ॉर्म वकील-मुवक्किल संबंध नहीं बनाता है। बाध्यकारी विवादों के लिए हमेशा अधिकृत वकील से परामर्श लें।",
     },
   },
-
-  ...INDIC_UI_TRANSLATIONS,
 };
+
+const UI_CACHE = new Map<AppLanguage, UIStrings>(
+  Object.entries(UI_TRANSLATIONS_BASE) as Array<[AppLanguage, UIStrings]>
+);
+
+/**
+ * Dynamically loads regional Indic UI translations on demand so the initial client
+ * bundle stays lightweight and only downloads additional languages when selected.
+ */
+export async function loadUiTranslations(lang: AppLanguage): Promise<UIStrings> {
+  const cached = UI_CACHE.get(lang);
+  if (cached) return cached;
+
+  const { INDIC_UI_TRANSLATIONS } = await import("./i18n_indic");
+  for (const [code, strings] of Object.entries(INDIC_UI_TRANSLATIONS)) {
+    UI_CACHE.set(code as AppLanguage, strings);
+  }
+  return UI_CACHE.get(lang) ?? UI_TRANSLATIONS_BASE.en;
+}
+
+export function getSyncUiTranslations(lang: AppLanguage): UIStrings {
+  return UI_CACHE.get(lang) ?? UI_TRANSLATIONS_BASE.en;
+}

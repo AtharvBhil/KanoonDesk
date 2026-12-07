@@ -1,19 +1,45 @@
 @import "tailwindcss";
 
 :root {
-  --font-sans: "Inter";
-  --font-serif: "Newsreader";
-  --font-mono: "JetBrains Mono";
   --bg-parchment: #f7f6f2;
   --bg-surface: #ffffff;
   --bg-subtle: #f3f1eb;
   --border-hairline: #e5e3dc;
   --border-strong: #d4d1c7;
   --ink-primary: #141923;
-  --ink-secondary: #4b5563;
-  --ink-muted: #6b7280;
+  --ink-secondary: #374151;
+  --ink-muted: #525a65;
   --navy-primary: #182d4f;
   --navy-hover: #10203b;
+}
+
+.skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 0;
+  z-index: 100;
+  background: #182d4f;
+  color: #ffffff;
+  padding: 0.65rem 1.1rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  border-radius: 0 0 0.5rem 0;
+}
+
+.skip-link:focus {
+  left: 0.75rem;
+  top: 0.75rem;
+  outline: 2px solid #c59b27;
+  outline-offset: 2px;
+}
+
+button:focus-visible,
+a:focus-visible,
+select:focus-visible,
+input:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid #182d4f;
+  outline-offset: 2px;
 }
 
 html,

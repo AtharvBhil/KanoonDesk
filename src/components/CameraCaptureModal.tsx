@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Camera, Trash2, Check, X, Upload } from "lucide-react";
 import type { UIStrings } from "@/lib/i18n";
 
@@ -27,55 +27,70 @@ export default function CameraCaptureModal({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const fallbackInputRef = useRef<HTMLInputElement>(null);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
 
   const [cameraError, setCameraError] = useState(false);
   const [capturedPages, setCapturedPages] = useState<CapturedPage[]>([]);
 
-  const stopStream = () => {
+  const stopStream = useCallback(() => {
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((tr) => tr.stop());
       streamRef.current = null;
     }
-  };
+  }, []);
 
-  const clearPages = (pagesToClear: CapturedPage[]) => {
+  const clearPages = useCallback((pagesToClear: CapturedPage[]) => {
     pagesToClear.forEach((p) => URL.revokeObjectURL(p.url));
-  };
-
-  const startCamera = async () => {
-    setCameraError(false);
-    stopStream();
-
-    if (
-      typeof navigator === "undefined" ||
-      !navigator.mediaDevices ||
-      !navigator.mediaDevices.getUserMedia
-    ) {
-      setCameraError(true);
-      return;
-    }
-
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: {
-          facingMode: { ideal: "environment" },
-          width: { ideal: 1920 },
-          height: { ideal: 1080 },
-        },
-        audio: false,
-      });
-      streamRef.current = stream;
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
-      }
-    } catch {
-      setCameraError(true);
-    }
-  };
+  }, []);
 
   useEffect(() => {
+    let active = true;
+
+    const initCamera = async () => {
+      setCameraError(false);
+      stopStream();
+
+      if (
+        typeof navigator === "undefined" ||
+        !navigator.mediaDevices ||
+        !navigator.mediaDevices.getUserMedia
+      ) {
+        if (active) setCameraError(true);
+        return;
+      }
+
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: {
+            facingMode: { ideal: "environment" },
+            width: { ideal: 1920 },
+            height: { ideal: 1080 },
+          },
+          audio: false,
+        });
+        if (!active) {
+          stream.getTracks().forEach((tr) => tr.stop());
+          return;
+        }
+        streamRef.current = stream;
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream;
+        }
+      } catch {
+        if (active) setCameraError(true);
+      }
+    };
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        onClose();
+      }
+    };
+
     if (open) {
-      startCamera();
+      void initCamera();
+      document.addEventListener("keydown", handleKeyDown);
+      closeButtonRef.current?.focus();
     } else {
       stopStream();
       setCapturedPages((prev) => {
@@ -84,9 +99,13 @@ export default function CameraCaptureModal({
       });
       setCameraError(false);
     }
-    return () => stopStream();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
+
+    return () => {
+      active = false;
+      document.removeEventListener("keydown", handleKeyDown);
+      stopStream();
+    };
+  }, [open, onClose, stopStream, clearPages]);
 
   if (!open) return null;
 
@@ -142,29 +161,42 @@ export default function CameraCaptureModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#141923]/60 p-4 backdrop-blur-sm">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="camera-modal-title"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#141923]/60 p-4 backdrop-blur-sm"
+    >
       <div className="w-full max-w-2xl overflow-hidden rounded-2xl border border-[#E5E3DC] bg-white shadow-2xl">
         <div className="flex items-center justify-between border-b border-[#EAE8E1] px-5 py-4">
           <div>
-            <h4 className="font-serif-display text-xl font-semibold text-[#141923]">
+            <h4
+              id="camera-modal-title"
+              className="font-serif-display text-xl font-semibold text-[#141923]"
+            >
               {t.cameraModalTitle}
             </h4>
-            <p className="mt-0.5 text-xs text-[#6B7280]">{t.cameraSubtitle}</p>
+            <p className="mt-0.5 text-xs text-[#525A65]">{t.cameraSubtitle}</p>
           </div>
           <button
+            ref={closeButtonRef}
             type="button"
             onClick={onClose}
-            className="rounded-lg border border-[#E5E3DC] p-1.5 text-[#4B5563] hover:bg-[#F3F1EB] hover:text-[#141923] cursor-pointer"
+            className="rounded-lg border border-[#E5E3DC] p-1.5 text-[#374151] hover:bg-[#F3F1EB] hover:text-[#141923] cursor-pointer"
             aria-label={t.cancelBtn}
           >
-            <X size={18} />
+            <X size={18} aria-hidden="true" />
           </button>
         </div>
 
         <div className="p-5">
           {cameraError ? (
             <div className="rounded-xl border border-amber-200 bg-[#FFFBEB] p-6 text-center">
-              <Camera size={32} className="mx-auto text-amber-600" />
+              <Camera
+                size={32}
+                className="mx-auto text-amber-700"
+                aria-hidden="true"
+              />
               <p className="mt-3 text-sm text-[#78350F]">
                 {t.cameraUnavailable}
               </p>
@@ -174,6 +206,7 @@ export default function CameraCaptureModal({
                 multiple
                 accept="image/*"
                 capture="environment"
+                aria-label={t.pickPhotoFallback}
                 className="hidden"
                 onChange={(e) => {
                   const files = e.target.files
@@ -190,7 +223,7 @@ export default function CameraCaptureModal({
                 onClick={() => fallbackInputRef.current?.click()}
                 className="btn-navy mt-4 inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-medium cursor-pointer"
               >
-                <Upload size={14} />
+                <Upload size={14} aria-hidden="true" />
                 <span>{t.pickPhotoFallback}</span>
               </button>
             </div>
@@ -202,6 +235,7 @@ export default function CameraCaptureModal({
                   autoPlay
                   playsInline
                   muted
+                  aria-label="Live camera preview for scanning document pages"
                   className="max-h-[340px] w-full object-cover"
                 />
               </div>
@@ -223,7 +257,7 @@ export default function CameraCaptureModal({
                       }
                       className="inline-flex items-center gap-1 text-xs font-medium text-red-700 hover:underline cursor-pointer"
                     >
-                      <Trash2 size={12} />
+                      <Trash2 size={12} aria-hidden="true" />
                       <span>{t.clearAllPagesBtn}</span>
                     </button>
                   </div>
@@ -248,7 +282,7 @@ export default function CameraCaptureModal({
                           className="absolute top-1 right-1 rounded-full bg-white/90 p-0.5 text-red-700 shadow hover:bg-white cursor-pointer"
                           aria-label={`Remove page ${idx + 1}`}
                         >
-                          <X size={11} />
+                          <X size={11} aria-hidden="true" />
                         </button>
                       </div>
                     ))}
@@ -270,7 +304,7 @@ export default function CameraCaptureModal({
                     onClick={handleCapturePage}
                     className="btn-outline inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs sm:text-sm font-medium cursor-pointer"
                   >
-                    <Camera size={15} />
+                    <Camera size={15} aria-hidden="true" />
                     <span>{t.captureBtn}</span>
                   </button>
                   <button
@@ -279,7 +313,7 @@ export default function CameraCaptureModal({
                     onClick={handleUploadAllPages}
                     className="btn-navy inline-flex items-center gap-1.5 rounded-lg px-5 py-2 text-xs sm:text-sm font-medium cursor-pointer"
                   >
-                    <Check size={14} />
+                    <Check size={14} aria-hidden="true" />
                     <span>{t.uploadPagesBtn(capturedPages.length)}</span>
                   </button>
                 </div>

@@ -5,14 +5,15 @@ import {
   Loader2,
   Sparkles,
   Download,
-  Languages,
   ArrowRight,
   AlertTriangle,
 } from "lucide-react";
 import MarkdownRenderer from "./MarkdownRenderer";
 import ApiErrorBanner from "./ApiErrorBanner";
 import ReadAloudButton from "./ReadAloudButton";
+import LanguageTranslateBar from "./LanguageTranslateBar";
 import type { AppLanguage, UIStrings } from "@/lib/i18n";
+import { stripDecorativeEmoji } from "@/lib/text_utils";
 
 interface SimplifierTabProps {
   activeDocTitle: string;
@@ -46,9 +47,7 @@ interface SimplifierTabProps {
 }
 
 function cleanInlineMd(raw: string): string {
-  return raw
-    .replace(/\p{Extended_Pictographic}(?:[\uFE0E\uFE0F\u20E3]|\u200D\p{Extended_Pictographic})*/gu, "")
-    .replace(/[\u2300-\u27BF\uFE00-\uFE0F\u20E3]/g, "")
+  return stripDecorativeEmoji(raw)
     .replace(/\*\*([^*]+)\*\*/g, "$1")
     .replace(/\*([^*]+)\*/g, "$1")
     .replace(/`([^`]+)`/g, "$1")
@@ -67,7 +66,7 @@ function truncateCleanly(text: string, maxLen: number = 110): string {
  * Derives the PDF heading strictly from the extracted dispute reason / matter
  * inside the simplified summary (never the uploaded file or camera image name).
  */
-function extractDisputeHeading(
+export function extractDisputeHeading(
   markdown: string,
   fallbackMarkdown?: string | null
 ): string {
@@ -140,7 +139,7 @@ function extractDisputeHeading(
   );
 }
 
-function buildSafePdfSlug(heading: string, suffix: string = ""): string {
+export function buildSafePdfSlug(heading: string, suffix: string = ""): string {
   const ascii = heading
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "_")
@@ -201,13 +200,13 @@ export default function SimplifierTab({
     <section className="paper-card rounded-2xl p-6 sm:p-8">
       <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[#EAE8E1] pb-5">
         <div>
-          <div className="font-mono-label text-[0.7rem] font-medium tracking-wider text-[#6B7280] uppercase">
+          <div className="font-mono-label text-[0.7rem] font-medium tracking-wider text-[#525A65] uppercase">
             {t.eyebrow}
           </div>
-          <h3 className="font-serif-display mt-1 text-2xl font-semibold text-[#141923]">
+          <h2 className="font-serif-display mt-1 text-2xl font-semibold text-[#141923]">
             {t.title}
-          </h3>
-          <p className="mt-1 max-w-2xl text-sm text-[#4B5563]">
+          </h2>
+          <p className="mt-1 max-w-2xl text-sm text-[#374151]">
             {t.description}
           </p>
         </div>
@@ -215,20 +214,21 @@ export default function SimplifierTab({
         <button
           type="button"
           onClick={onSimplify}
+          aria-busy={simplifyLoading}
           disabled={simplifyLoading || !activeDocTitle}
           className="btn-navy inline-flex h-[42px] items-center gap-2 rounded-lg px-5 text-sm font-medium cursor-pointer"
         >
           {simplifyLoading ? (
-            <Loader2 size={15} className="animate-spin" />
+            <Loader2 size={15} className="animate-spin" aria-hidden="true" />
           ) : (
-            <Sparkles size={15} />
+            <Sparkles size={15} aria-hidden="true" />
           )}
           <span>{t.simplifyBtn}</span>
-          <ArrowRight size={14} />
+          <ArrowRight size={14} aria-hidden="true" />
         </button>
       </div>
 
-      <div className="mt-3 text-xs text-[#6B7280]">
+      <div className="mt-3 text-xs text-[#525A65]">
         {t.targetLabel}{" "}
         <strong className="text-[#141923]">
           {activeDocTitle || t.noDocTarget}
@@ -237,10 +237,14 @@ export default function SimplifierTab({
       </div>
 
       {activeDocUnrelated && activeDocTitle && (
-        <div className="mt-4 flex items-start gap-2.5 rounded-xl border border-amber-300 bg-[#FFFBEB] px-4 py-3 text-xs text-[#78350F]">
+        <div
+          role="alert"
+          className="mt-4 flex items-start gap-2.5 rounded-xl border border-amber-300 bg-[#FFFBEB] px-4 py-3 text-xs text-[#78350F]"
+        >
           <AlertTriangle
             size={16}
-            className="mt-0.5 shrink-0 text-amber-600"
+            className="mt-0.5 shrink-0 text-amber-700"
+            aria-hidden="true"
           />
           <span>{t.unrelatedBanner(activeDocTitle)}</span>
         </div>
@@ -287,40 +291,23 @@ export default function SimplifierTab({
               className="btn-outline inline-flex h-[40px] items-center gap-2 rounded-lg px-4 text-xs sm:text-sm font-medium cursor-pointer"
             >
               {pdfDownloadingKey === "summary" ? (
-                <Loader2 size={14} className="animate-spin" />
+                <Loader2 size={14} className="animate-spin" aria-hidden="true" />
               ) : (
-                <Download size={14} />
+                <Download size={14} aria-hidden="true" />
               )}
               <span>{t.downloadPdf}</span>
             </button>
 
-            <div className="inline-flex flex-wrap items-center gap-2 rounded-lg border border-[#DCD9D0] bg-[#FAF9F6] p-1">
-              <select
-                aria-label={t.translateLabel}
-                value={targetLang}
-                onChange={(e) => setTargetLang(e.target.value as AppLanguage)}
-                className="rounded-md border border-[#DCD9D0] bg-white px-2.5 py-1.5 text-xs font-medium text-[#141923] focus:border-[#182D4F] focus:outline-none"
-              >
-                {Object.entries(languages).map(([code, label]) => (
-                  <option key={code} value={code}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-              <button
-                type="button"
-                disabled={translateLoading}
-                onClick={() => onTranslate(targetLang)}
-                className="btn-navy inline-flex h-[32px] items-center gap-1.5 rounded-md px-3.5 text-xs font-medium cursor-pointer"
-              >
-                {translateLoading ? (
-                  <Loader2 size={13} className="animate-spin" />
-                ) : (
-                  <Languages size={13} />
-                )}
-                <span>{t.translateBtn}</span>
-              </button>
-            </div>
+            <LanguageTranslateBar
+              id="simplifier-target-lang"
+              targetLang={targetLang}
+              onChangeLang={setTargetLang}
+              languages={languages}
+              translateLabel={t.translateLabel}
+              buttonLabel={t.translateBtn}
+              loading={translateLoading}
+              onTranslate={() => onTranslate(targetLang)}
+            />
           </div>
 
           {translatedSimplification && (
@@ -328,13 +315,13 @@ export default function SimplifierTab({
               ref={translatedSectionRef}
               className="mt-6 scroll-mt-20 border-t border-[#EAE8E1] pt-6"
             >
-              <div className="font-mono-label text-[0.7rem] font-medium tracking-wider text-[#6B7280] uppercase">
+              <div className="font-mono-label text-[0.7rem] font-medium tracking-wider text-[#525A65] uppercase">
                 {t.translatedEyebrow}
               </div>
-              <h4 className="font-serif-display mt-1 text-xl font-semibold text-[#141923]">
+              <h3 className="font-serif-display mt-1 text-xl font-semibold text-[#141923]">
                 {t.translatedTitle(translatedLangLabel)}
-              </h4>
-              <p className="mt-1 text-xs text-[#6B7280]">{t.citationNote}</p>
+              </h3>
+              <p className="mt-1 text-xs text-[#525A65]">{t.citationNote}</p>
               <div
                 dir={translatedSimplification.lang === "ur" ? "rtl" : "ltr"}
                 className="mt-3 rounded-xl border border-[#EAE8E1] bg-[#FFFDF8] p-6"
@@ -372,7 +359,7 @@ export default function SimplifierTab({
                   }}
                   className="btn-outline inline-flex h-[40px] items-center gap-2 rounded-lg px-4 text-xs sm:text-sm font-medium cursor-pointer"
                 >
-                  <Download size={14} />
+                  <Download size={14} aria-hidden="true" />
                   <span>{t.downloadTranslatedPdf(translatedLangLabel)}</span>
                 </button>
               </div>
@@ -380,7 +367,7 @@ export default function SimplifierTab({
           )}
         </div>
       ) : (
-        <div className="mt-6 rounded-xl border border-dashed border-[#D4D1C7] bg-[#FAF9F6] px-5 py-6 text-center text-sm text-[#6B7280]">
+        <div className="mt-6 rounded-xl border border-dashed border-[#D4D1C7] bg-[#FAF9F6] px-5 py-6 text-center text-sm text-[#525A65]">
           {activeDocTitle ? t.emptyPrompt : t.uploadFirstPrompt}
         </div>
       )}

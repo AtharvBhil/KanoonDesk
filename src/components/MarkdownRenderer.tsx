@@ -9,7 +9,20 @@ interface MarkdownRendererProps {
   className?: string;
 }
 
-export default function MarkdownRenderer({
+function safeUrlTransform(url: string): string {
+  const trimmed = url.trim();
+  if (
+    trimmed.startsWith("/") ||
+    trimmed.startsWith("#") ||
+    /^https?:\/\//i.test(trimmed) ||
+    /^mailto:/i.test(trimmed)
+  ) {
+    return trimmed;
+  }
+  return "";
+}
+
+const MarkdownRenderer = React.memo(function MarkdownRenderer({
   content,
   className = "",
 }: MarkdownRendererProps) {
@@ -17,6 +30,7 @@ export default function MarkdownRenderer({
     <div className={`legal-markdown ${className}`}>
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
+        urlTransform={safeUrlTransform}
         components={{
           a: ({ ...props }) => (
             <a {...props} target="_blank" rel="noopener noreferrer" />
@@ -39,4 +53,6 @@ export default function MarkdownRenderer({
       </ReactMarkdown>
     </div>
   );
-}
+});
+
+export default MarkdownRenderer;

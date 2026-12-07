@@ -147,6 +147,7 @@ export default function DocumentWorkspace({
           type="file"
           multiple
           accept=".pdf,.txt,image/*"
+          aria-label={t.chooseFileBtn}
           onChange={handleFileInputChange}
           className="hidden"
         />
@@ -154,24 +155,35 @@ export default function DocumentWorkspace({
         {/* Single Clean Aligned Header Row */}
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-start gap-3.5 min-w-0">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#E5E3DC] bg-[#F7F6F2] text-[#182D4F]">
+            <div
+              aria-hidden="true"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#E5E3DC] bg-[#F7F6F2] text-[#182D4F]"
+            >
               <FileText size={18} />
             </div>
             <div className="min-w-0">
-              <div className="font-mono-label text-[0.68rem] font-medium tracking-wider text-[#6B7280] uppercase">
+              <div className="font-mono-label text-[0.68rem] font-medium tracking-wider text-[#525A65] uppercase">
                 {t.activeDocLabel}
               </div>
               <div className="truncate text-base font-semibold text-[#141923]">
                 {activeDocTitle || t.noDocTitle}
               </div>
               {!activeDocTitle && !uploadLoading && !pendingWarning && (
-                <p className="mt-0.5 text-xs text-[#6B7280]">
+                <p className="mt-0.5 text-xs text-[#525A65]">
                   {t.uploadInstruction}
                 </p>
               )}
               {activeDocTitle && uploadStatusNote && !activeDocUnrelated && (
-                <p className="mt-1 flex items-center gap-1.5 text-xs text-emerald-700">
-                  <CheckCircle2 size={13} className="shrink-0" />
+                <p
+                  role="status"
+                  aria-live="polite"
+                  className="mt-1 flex items-center gap-1.5 text-xs text-emerald-800"
+                >
+                  <CheckCircle2
+                    size={13}
+                    className="shrink-0"
+                    aria-hidden="true"
+                  />
                   <span>{uploadStatusNote}</span>
                 </p>
               )}
@@ -181,7 +193,11 @@ export default function DocumentWorkspace({
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             {activeDocUnrelated && (
               <span className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-3 py-1 text-xs font-medium text-amber-900">
-                <AlertTriangle size={12} className="text-amber-600" />
+                <AlertTriangle
+                  size={12}
+                  className="text-amber-700"
+                  aria-hidden="true"
+                />
                 {t.unrelatedBadge}
               </span>
             )}
@@ -196,7 +212,7 @@ export default function DocumentWorkspace({
               onClick={() => fileInputRef.current?.click()}
               className="btn-outline inline-flex h-[36px] items-center gap-1.5 rounded-lg px-3.5 text-xs font-medium cursor-pointer"
             >
-              <Upload size={13} />
+              <Upload size={13} aria-hidden="true" />
               <span>{t.chooseFileBtn}</span>
             </button>
             <button
@@ -205,7 +221,7 @@ export default function DocumentWorkspace({
               onClick={() => setCameraOpen(true)}
               className="btn-navy inline-flex h-[36px] items-center gap-1.5 rounded-lg px-3.5 text-xs font-medium cursor-pointer"
             >
-              <Camera size={13} />
+              <Camera size={13} aria-hidden="true" />
               <span>{t.takePhotoBtn}</span>
             </button>
           </div>
@@ -213,8 +229,12 @@ export default function DocumentWorkspace({
 
         {/* Loading State */}
         {uploadLoading && (
-          <div className="mt-3.5 flex items-center gap-2 rounded-lg border border-[#EAE8E1] bg-[#FAF9F6] px-3.5 py-2.5 text-xs text-[#182D4F]">
-            <Loader2 size={14} className="animate-spin" />
+          <div
+            role="status"
+            aria-live="polite"
+            className="mt-3.5 flex items-center gap-2 rounded-lg border border-[#EAE8E1] bg-[#FAF9F6] px-3.5 py-2.5 text-xs text-[#182D4F]"
+          >
+            <Loader2 size={14} className="animate-spin" aria-hidden="true" />
             <span>{t.extracting}</span>
           </div>
         )}
@@ -230,14 +250,21 @@ export default function DocumentWorkspace({
 
         {/* Empty / Unreadable Alert */}
         {pendingWarning && pendingWarning.validation.status === "empty" && (
-          <div className="mt-3.5 rounded-xl border border-red-300 bg-red-50 p-3.5 text-xs text-red-900">
+          <div
+            role="alert"
+            className="mt-3.5 rounded-xl border border-red-300 bg-red-50 p-3.5 text-xs text-red-900"
+          >
             <div className="flex items-start gap-2.5">
-              <XCircle size={16} className="mt-0.5 shrink-0 text-red-600" />
+              <XCircle
+                size={16}
+                className="mt-0.5 shrink-0 text-red-700"
+                aria-hidden="true"
+              />
               <div>
                 <div className="font-semibold">
                   {pendingWarning.validation.title}
                 </div>
-                <p className="mt-1 leading-relaxed text-red-800">
+                <p className="mt-1 leading-relaxed text-red-900">
                   {pendingWarning.validation.message}
                 </p>
               </div>
@@ -247,11 +274,15 @@ export default function DocumentWorkspace({
 
         {/* Unrelated Document Warning */}
         {pendingWarning && pendingWarning.validation.status === "unrelated" && (
-          <div className="mt-3.5 rounded-xl border border-amber-300 bg-[#FFFBEB] p-3.5 text-xs text-[#78350F]">
+          <div
+            role="alert"
+            className="mt-3.5 rounded-xl border border-amber-300 bg-[#FFFBEB] p-3.5 text-xs text-[#78350F]"
+          >
             <div className="flex items-start gap-2.5">
               <AlertTriangle
                 size={16}
-                className="mt-0.5 shrink-0 text-amber-600"
+                className="mt-0.5 shrink-0 text-amber-700"
+                aria-hidden="true"
               />
               <div className="flex-1">
                 <div className="font-semibold text-[#92400E]">

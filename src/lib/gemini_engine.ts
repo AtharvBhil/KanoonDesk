@@ -11,6 +11,7 @@ import {
   LEGAL_DISCLAIMER_TEXT,
   SUPPORTED_LANGUAGES,
 } from "./legal_knowledge";
+import { redactSecrets } from "./text_utils";
 
 export const DEFAULT_MODEL = "gemini-3.5-flash-lite";
 
@@ -72,6 +73,35 @@ export interface ChatMessage {
   role: "user" | "assistant";
   content: string;
   translated?: string;
+  translatedLang?: string;
+}
+
+const AI_CLIENT_CACHE = new Map<string, GoogleGenAI>();
+
+function getGenAiClient(apiKey: string): GoogleGenAI {
+  const existing = AI_CLIENT_CACHE.get(apiKey);
+  if (existing) return existing;
+  if (AI_CLIENT_CACHE.size >= 8) {
+    const oldestKey = AI_CLIENT_CACHE.keys().next().value;
+    if (oldestKey) AI_CLIENT_CACHE.delete(oldestKey);
+  }
+  const client = new GoogleGenAI({ apiKey });
+  AI_CLIENT_CACHE.set(apiKey, client);
+  return client;
+}
+
+function isRetryableGeminiError(rawMsg: string): boolean {
+  return (
+    rawMsg.includes("429") ||
+    rawMsg.includes("RESOURCE_EXHAUSTED") ||
+    rawMsg.includes("503") ||
+    rawMsg.includes("500") ||
+    rawMsg.includes("404") ||
+    rawMsg.includes("NOT_FOUND") ||
+    rawMsg.includes("UNAVAILABLE") ||
+    rawMsg.toLowerCase().includes("overloaded") ||
+    rawMsg.toLowerCase().includes("timeout")
+  );
 }
 
 export function resolveApiKey(userInputKey?: string | null): string | null {
@@ -123,7 +153,7 @@ async function runWithModelFallback(
   error: string | null;
   requiresApiKey?: boolean;
 }> {
-  const ai = new GoogleGenAI({ apiKey });
+  const ai = getGenAiClient(apiKey);
   const chosenModel =
     modelName && GEMINI_MODELS.some((m) => m.id === modelName)
       ? modelName
@@ -158,6 +188,9 @@ async function runWithModelFallback(
           lastErr = errNoThink;
         }
       }
+      if (!isRetryableGeminiError(rawMsg)) {
+        break;
+      }
     }
   }
 
@@ -171,11 +204,16 @@ async function runWithModelFallback(
   return { text: null, error: "Empty response received from Gemini API." };
 }
 
-export async function extractTextFromImage(
-  imageBuffer: Buffer,
-  mimeType: string,
-  apiKey?: string | null,
-  modelName: string = DEFAULT_MODEL
+type MultimodalPart =
+  | { text: string }
+  | { inlineData: { mimeType: string; data: string } };
+
+async function runImageOcr(
+  parts: MultimodalPart[],
+  apiKey: string | null | undefined,
+  modelName: string,
+  maxOutputTokens: number,
+  missingKeyMessage: string
 ): Promise<{
   text: string | null;
   error: string | null;
@@ -186,48 +224,65 @@ export async function extractTextFromImage(
     return {
       text: null,
       requiresApiKey: true,
-      error:
-        "Gemini API key is required to read text from a physical document photo. Please open API Settings to add your key.",
+      error: missingKeyMessage,
     };
   }
 
-  const base64Data = imageBuffer.toString("base64");
-  const promptText =
-    "Transcribe ALL visible text from this physical document photo verbatim and cleanly in plain text, preserving headings, dates, monetary amounts, names, and clause/section numbers. If the image contains no readable document text or is blank/blurry, reply with exactly: EMPTY_OR_UNREADABLE";
-
-  const res = await runWithModelFallback(key, modelName, true, async (ai, targetModel, useLowThinking) => {
-    const config: Record<string, unknown> = {
-      temperature: 0.1,
-      maxOutputTokens: 8192,
-    };
-    if (useLowThinking && targetModel.includes("3.8")) {
-      config.thinkingConfig = { thinkingLevel: ThinkingLevel.LOW };
+  const res = await runWithModelFallback(
+    key,
+    modelName,
+    true,
+    async (ai, targetModel, useLowThinking) => {
+      const config: Record<string, unknown> = {
+        temperature: 0.1,
+        maxOutputTokens,
+      };
+      if (useLowThinking && targetModel.includes("3.8")) {
+        config.thinkingConfig = { thinkingLevel: ThinkingLevel.LOW };
+      }
+      const response = await ai.models.generateContent({
+        model: targetModel,
+        contents: [{ role: "user", parts }],
+        config,
+      });
+      return response?.text?.trim() ?? null;
     }
-    const response = await ai.models.generateContent({
-      model: targetModel,
-      contents: [
-        {
-          role: "user",
-          parts: [
-            { text: promptText },
-            {
-              inlineData: {
-                mimeType: mimeType || "image/jpeg",
-                data: base64Data,
-              },
-            },
-          ],
-        },
-      ],
-      config,
-    });
-    return response?.text?.trim() ?? null;
-  });
+  );
 
   if (res.text === "EMPTY_OR_UNREADABLE") {
     return { text: "", error: null };
   }
   return res;
+}
+
+export async function extractTextFromImage(
+  imageBuffer: Buffer,
+  mimeType: string,
+  apiKey?: string | null,
+  modelName: string = DEFAULT_MODEL
+): Promise<{
+  text: string | null;
+  error: string | null;
+  requiresApiKey?: boolean;
+}> {
+  const parts: MultimodalPart[] = [
+    {
+      text: "Transcribe ALL visible text from this physical document photo verbatim and cleanly in plain text, preserving headings, dates, monetary amounts, names, and clause/section numbers. If the image contains no readable document text or is blank/blurry, reply with exactly: EMPTY_OR_UNREADABLE",
+    },
+    {
+      inlineData: {
+        mimeType: mimeType || "image/jpeg",
+        data: imageBuffer.toString("base64"),
+      },
+    },
+  ];
+  return runImageOcr(
+    parts,
+    apiKey,
+    modelName,
+    8192,
+    "Gemini API key is required to read text from a physical document photo. Please open API Settings to add your key."
+  );
 }
 
 export async function extractTextFromImages(
@@ -249,19 +304,7 @@ export async function extractTextFromImages(
     );
   }
 
-  const key = resolveApiKey(apiKey);
-  if (!key) {
-    return {
-      text: null,
-      requiresApiKey: true,
-      error:
-        "Gemini API key is required to read text from physical document photos. Please open API Settings to add your key.",
-    };
-  }
-
-  const parts: Array<
-    { text: string } | { inlineData: { mimeType: string; data: string } }
-  > = [
+  const parts: MultimodalPart[] = [
     {
       text: `You are given ${images.length} sequential page photos of a physical document. Transcribe ALL visible text from each page verbatim in order, clearly labeling each page with "--- PAGE 1 ---", "--- PAGE 2 ---", etc. Preserve all headings, dates, monetary amounts, names, and clause/section numbers. If all images are blank or unreadable, reply with exactly: EMPTY_OR_UNREADABLE`,
     },
@@ -277,30 +320,17 @@ export async function extractTextFromImages(
     });
   });
 
-  const res = await runWithModelFallback(key, modelName, true, async (ai, targetModel, useLowThinking) => {
-    const config: Record<string, unknown> = {
-      temperature: 0.1,
-      maxOutputTokens: 16384,
-    };
-    if (useLowThinking && targetModel.includes("3.8")) {
-      config.thinkingConfig = { thinkingLevel: ThinkingLevel.LOW };
-    }
-    const response = await ai.models.generateContent({
-      model: targetModel,
-      contents: [{ role: "user", parts }],
-      config,
-    });
-    return response?.text?.trim() ?? null;
-  });
-
-  if (res.text === "EMPTY_OR_UNREADABLE") {
-    return { text: "", error: null };
-  }
-  return res;
+  return runImageOcr(
+    parts,
+    apiKey,
+    modelName,
+    16384,
+    "Gemini API key is required to read text from physical document photos. Please open API Settings to add your key."
+  );
 }
 
 function formatGeminiError(err: unknown): string {
-  const raw = err instanceof Error ? err.message : String(err);
+  const raw = redactSecrets(err instanceof Error ? err.message : String(err));
   if (raw.includes("429") || raw.includes("RESOURCE_EXHAUSTED")) {
     if (raw.includes("PerDay") || raw.includes("per day")) {
       return "Daily free-tier limit reached for the selected Gemini models. Please switch models in API Settings, add another Google AI Studio key, or try again after quota reset.";
@@ -314,7 +344,9 @@ function formatGeminiError(err: unknown): string {
       const msg = parsed?.error?.message;
       const status = parsed?.error?.status;
       if (msg) {
-        return status ? `Gemini API (${status}): ${msg}` : `Gemini API: ${msg}`;
+        return redactSecrets(
+          status ? `Gemini API (${status}): ${msg}` : `Gemini API: ${msg}`
+        );
       }
     }
   } catch {
@@ -345,73 +377,27 @@ export async function callGeminiApi(
     };
   }
 
-  const ai = new GoogleGenAI({ apiKey: key });
-  const chosenModel =
-    modelName && GEMINI_MODELS.some((m) => m.id === modelName)
-      ? modelName
-      : DEFAULT_MODEL;
-  const candidateModels = Array.from(
-    new Set([chosenModel, ...FALLBACK_MODEL_CHAIN])
+  return runWithModelFallback(
+    key,
+    modelName,
+    lowThinking,
+    async (ai, targetModel, useLowThinking) => {
+      const config: Record<string, unknown> = {
+        systemInstruction,
+        temperature: 0.2,
+        maxOutputTokens,
+      };
+      if (useLowThinking && targetModel.includes("3.8")) {
+        config.thinkingConfig = { thinkingLevel: ThinkingLevel.LOW };
+      }
+      const response = await ai.models.generateContent({
+        model: targetModel,
+        contents: prompt,
+        config,
+      });
+      return response?.text ?? null;
+    }
   );
-
-  const attemptModel = async (targetModel: string, useLowThinking: boolean) => {
-    const config: Record<string, unknown> = {
-      systemInstruction,
-      temperature: 0.2,
-      maxOutputTokens,
-    };
-    if (useLowThinking && targetModel.includes("3.8")) {
-      config.thinkingConfig = { thinkingLevel: ThinkingLevel.LOW };
-    }
-    const response = await ai.models.generateContent({
-      model: targetModel,
-      contents: prompt,
-      config,
-    });
-    return response?.text ?? null;
-  };
-
-  let lastErr: unknown = null;
-  for (const targetModel of candidateModels) {
-    try {
-      const text = await attemptModel(targetModel, lowThinking);
-      if (text) return { text, error: null };
-    } catch (err) {
-      lastErr = err;
-      const rawMsg = err instanceof Error ? err.message : String(err);
-      const isInvalidKey =
-        rawMsg.includes("API key not valid") ||
-        rawMsg.includes("API_KEY_INVALID");
-      if (isInvalidKey) {
-        return {
-          text: null,
-          requiresApiKey: true,
-          error: `${formatGeminiError(err)} (Google AI Studio keys always start with "AIza" and are 39 characters. Open API Settings to replace or clear the saved key.)`,
-        };
-      }
-
-      if (lowThinking && rawMsg.toLowerCase().includes("thinking")) {
-        try {
-          const textNoThink = await attemptModel(targetModel, false);
-          if (textNoThink) return { text: textNoThink, error: null };
-        } catch (errNoThink) {
-          lastErr = errNoThink;
-        }
-      }
-      // Continue to next fallback model on 429, 503, or 404
-    }
-  }
-
-  if (lastErr) {
-    const formatted = formatGeminiError(lastErr);
-    return {
-      text: null,
-      requiresApiKey: false,
-      error: formatted,
-    };
-  }
-
-  return { text: null, error: "Empty response received from Gemini API." };
 }
 
 // ==============================================================================
@@ -843,7 +829,7 @@ export async function generateSpeechAudio(
 
   // Keep prompt purely as clean text (Gemini TTS models read input verbatim at normal speed).
   // Passing languageCode (e.g. "en-IN") gives English speech an authentic Indian accent & intonation.
-  const ai = new GoogleGenAI({ apiKey: key });
+  const ai = getGenAiClient(key);
   const targetLocale = LANGUAGE_SPEECH_LOCALES[language] ?? "en-IN";
   let lastError: unknown = null;
 
@@ -899,15 +885,7 @@ export async function generateSpeechAudio(
     } catch (err) {
       lastError = err;
       const msg = err instanceof Error ? err.message : String(err);
-      const isRetryable =
-        msg.includes("429") ||
-        msg.includes("RESOURCE_EXHAUSTED") ||
-        msg.includes("503") ||
-        msg.includes("500") ||
-        msg.includes("404") ||
-        msg.includes("NOT_FOUND") ||
-        msg.includes("UNAVAILABLE");
-      if (!isRetryable) break;
+      if (!isRetryableGeminiError(msg)) break;
     }
   }
 

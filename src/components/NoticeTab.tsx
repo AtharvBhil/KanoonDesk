@@ -1,15 +1,10 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import {
-  Check,
-  Copy,
-  Loader2,
-  Download,
-  Languages,
-  ArrowRight,
-} from "lucide-react";
+import { Check, Copy, Loader2, Download, ArrowRight } from "lucide-react";
 import ApiErrorBanner from "./ApiErrorBanner";
+import LanguageTranslateBar from "./LanguageTranslateBar";
+import ReadAloudButton from "./ReadAloudButton";
 import type { AppLanguage, UIStrings } from "@/lib/i18n";
 
 interface NoticeTabProps {
@@ -31,11 +26,14 @@ interface NoticeTabProps {
   translateLoading: boolean;
   selectedLanguage: AppLanguage;
   languages: Record<string, string>;
+  userApiKey: string;
   t: UIStrings["notice"];
+  tTts: UIStrings["tts"];
   tErrors: UIStrings["errors"];
   pdfDownloadingKey: string | null;
   apiError: { message: string; requiresApiKey?: boolean } | null;
   onDismissError: () => void;
+  onReportError: (err: { message: string; requiresApiKey?: boolean }) => void;
   onOpenSettings: () => void;
   onGenerateNotice: () => void;
   onTranslate: (targetLang: AppLanguage) => void;
@@ -68,11 +66,14 @@ export default function NoticeTab({
   translateLoading,
   selectedLanguage,
   languages,
+  userApiKey,
   t,
+  tTts,
   tErrors,
   pdfDownloadingKey,
   apiError,
   onDismissError,
+  onReportError,
   onOpenSettings,
   onGenerateNotice,
   onTranslate,
@@ -97,14 +98,14 @@ export default function NoticeTab({
   return (
     <section className="paper-card rounded-2xl p-6 sm:p-8">
       <div className="border-b border-[#EAE8E1] pb-5">
-        <div className="font-mono-label text-[0.7rem] font-medium tracking-wider text-[#6B7280] uppercase">
+        <div className="font-mono-label text-[0.7rem] font-medium tracking-wider text-[#525A65] uppercase">
           {t.eyebrow}
         </div>
-        <h3 className="font-serif-display mt-1 text-2xl font-semibold text-[#141923]">
+        <h2 className="font-serif-display mt-1 text-2xl font-semibold text-[#141923]">
           {t.title}
-        </h3>
-        <p className="mt-1 text-sm text-[#4B5563]">{t.description}</p>
-        <p className="mt-2 inline-block rounded-md border border-[#E5E3DC] bg-[#FAF9F6] px-2.5 py-1 text-xs text-[#4B5563]">
+        </h2>
+        <p className="mt-1 text-sm text-[#374151]">{t.description}</p>
+        <p className="mt-2 inline-block rounded-md border border-[#E5E3DC] bg-[#FAF9F6] px-2.5 py-1 text-xs text-[#374151]">
           {t.standaloneNote}
         </p>
       </div>
@@ -112,72 +113,96 @@ export default function NoticeTab({
       <div className="mt-5 grid grid-cols-1 gap-4 md:grid-cols-2">
         <div className="space-y-3.5">
           <div>
-            <label className="font-mono-label mb-1.5 block text-[0.7rem] font-medium tracking-wider text-[#6B7280] uppercase">
+            <label
+              htmlFor="notice-matter-input"
+              className="font-mono-label mb-1.5 block text-[0.7rem] font-medium tracking-wider text-[#525A65] uppercase"
+            >
               {t.matterLabel}
             </label>
             <input
+              id="notice-matter-input"
               type="text"
               value={noticeMatter}
               onChange={(e) => setNoticeMatter(e.target.value)}
-              className="w-full rounded-lg border border-[#DCD9D0] bg-[#F9F8F5] px-3 py-2 text-sm text-[#141923] focus:border-[#182D4F] focus:bg-white focus:outline-none"
+              className="w-full rounded-lg border border-[#DCD9D0] bg-[#F9F8F5] px-3 py-2 text-sm text-[#141923] focus:border-[#182D4F] focus:bg-white"
             />
           </div>
           <div>
-            <label className="font-mono-label mb-1.5 block text-[0.7rem] font-medium tracking-wider text-[#6B7280] uppercase">
+            <label
+              htmlFor="notice-sender-input"
+              className="font-mono-label mb-1.5 block text-[0.7rem] font-medium tracking-wider text-[#525A65] uppercase"
+            >
               {t.senderLabel}
             </label>
             <input
+              id="notice-sender-input"
               type="text"
               value={senderInfo}
               onChange={(e) => setSenderInfo(e.target.value)}
-              className="w-full rounded-lg border border-[#DCD9D0] bg-[#F9F8F5] px-3 py-2 text-sm text-[#141923] focus:border-[#182D4F] focus:bg-white focus:outline-none"
+              className="w-full rounded-lg border border-[#DCD9D0] bg-[#F9F8F5] px-3 py-2 text-sm text-[#141923] focus:border-[#182D4F] focus:bg-white"
             />
           </div>
           <div>
-            <label className="font-mono-label mb-1.5 block text-[0.7rem] font-medium tracking-wider text-[#6B7280] uppercase">
+            <label
+              htmlFor="notice-amount-input"
+              className="font-mono-label mb-1.5 block text-[0.7rem] font-medium tracking-wider text-[#525A65] uppercase"
+            >
               {t.amountLabel}
             </label>
             <input
+              id="notice-amount-input"
               type="text"
               value={claimAmt}
               onChange={(e) => setClaimAmt(e.target.value)}
-              className="w-full rounded-lg border border-[#DCD9D0] bg-[#F9F8F5] px-3 py-2 text-sm text-[#141923] focus:border-[#182D4F] focus:bg-white focus:outline-none"
+              className="w-full rounded-lg border border-[#DCD9D0] bg-[#F9F8F5] px-3 py-2 text-sm text-[#141923] focus:border-[#182D4F] focus:bg-white"
             />
           </div>
         </div>
 
         <div className="space-y-3.5">
           <div>
-            <label className="font-mono-label mb-1.5 block text-[0.7rem] font-medium tracking-wider text-[#6B7280] uppercase">
+            <label
+              htmlFor="notice-recipient-input"
+              className="font-mono-label mb-1.5 block text-[0.7rem] font-medium tracking-wider text-[#525A65] uppercase"
+            >
               {t.recipientLabel}
             </label>
             <input
+              id="notice-recipient-input"
               type="text"
               value={recipientInfo}
               onChange={(e) => setRecipientInfo(e.target.value)}
-              className="w-full rounded-lg border border-[#DCD9D0] bg-[#F9F8F5] px-3 py-2 text-sm text-[#141923] focus:border-[#182D4F] focus:bg-white focus:outline-none"
+              className="w-full rounded-lg border border-[#DCD9D0] bg-[#F9F8F5] px-3 py-2 text-sm text-[#141923] focus:border-[#182D4F] focus:bg-white"
             />
           </div>
           <div>
-            <label className="font-mono-label mb-1.5 block text-[0.7rem] font-medium tracking-wider text-[#6B7280] uppercase">
+            <label
+              htmlFor="notice-facts-textarea"
+              className="font-mono-label mb-1.5 block text-[0.7rem] font-medium tracking-wider text-[#525A65] uppercase"
+            >
               {t.factsLabel}
             </label>
             <textarea
+              id="notice-facts-textarea"
               rows={3}
               value={factsInput}
               onChange={(e) => setFactsInput(e.target.value)}
-              className="w-full rounded-lg border border-[#DCD9D0] bg-[#F9F8F5] p-2.5 text-sm text-[#141923] focus:border-[#182D4F] focus:bg-white focus:outline-none"
+              className="w-full rounded-lg border border-[#DCD9D0] bg-[#F9F8F5] p-2.5 text-sm text-[#141923] focus:border-[#182D4F] focus:bg-white"
             />
           </div>
           <div>
-            <label className="font-mono-label mb-1.5 block text-[0.7rem] font-medium tracking-wider text-[#6B7280] uppercase">
+            <label
+              htmlFor="notice-demands-textarea"
+              className="font-mono-label mb-1.5 block text-[0.7rem] font-medium tracking-wider text-[#525A65] uppercase"
+            >
               {t.demandsLabel}
             </label>
             <textarea
+              id="notice-demands-textarea"
               rows={3}
               value={demandsInput}
               onChange={(e) => setDemandsInput(e.target.value)}
-              className="w-full rounded-lg border border-[#DCD9D0] bg-[#F9F8F5] p-2.5 text-sm text-[#141923] focus:border-[#182D4F] focus:bg-white focus:outline-none"
+              className="w-full rounded-lg border border-[#DCD9D0] bg-[#F9F8F5] p-2.5 text-sm text-[#141923] focus:border-[#182D4F] focus:bg-white"
             />
           </div>
         </div>
@@ -186,12 +211,15 @@ export default function NoticeTab({
       <button
         type="button"
         disabled={noticeLoading}
+        aria-busy={noticeLoading}
         onClick={onGenerateNotice}
         className="btn-navy mt-5 inline-flex h-[42px] items-center gap-2 rounded-lg px-5 text-sm font-medium cursor-pointer"
       >
-        {noticeLoading && <Loader2 size={15} className="animate-spin" />}
+        {noticeLoading && (
+          <Loader2 size={15} className="animate-spin" aria-hidden="true" />
+        )}
         <span>{t.draftBtn}</span>
-        <ArrowRight size={14} />
+        <ArrowRight size={14} aria-hidden="true" />
       </button>
 
       <ApiErrorBanner
@@ -205,9 +233,9 @@ export default function NoticeTab({
       {legalNoticeDraft && (
         <div className="mt-6 border-t border-[#EAE8E1] pt-6">
           <div className="mb-3 flex items-center justify-between">
-            <h4 className="font-serif-display text-xl font-semibold text-[#141923]">
+            <h3 className="font-serif-display text-xl font-semibold text-[#141923]">
               {t.readyTitle}
-            </h4>
+            </h3>
             <button
               type="button"
               onClick={() => {
@@ -217,7 +245,11 @@ export default function NoticeTab({
               }}
               className="btn-outline inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium cursor-pointer"
             >
-              {copiedNotice ? <Check size={13} /> : <Copy size={13} />}
+              {copiedNotice ? (
+                <Check size={13} aria-hidden="true" />
+              ) : (
+                <Copy size={13} aria-hidden="true" />
+              )}
               {copiedNotice ? t.copiedBtn : t.copyBtn}
             </button>
           </div>
@@ -226,6 +258,15 @@ export default function NoticeTab({
           </pre>
 
           <div className="mt-5 flex flex-wrap items-center gap-3">
+            <ReadAloudButton
+              text={legalNoticeDraft}
+              language="en"
+              userApiKey={userApiKey}
+              t={tTts}
+              onError={onReportError}
+              variant="primary"
+            />
+
             <button
               type="button"
               disabled={pdfDownloadingKey === "notice"}
@@ -236,49 +277,33 @@ export default function NoticeTab({
                   `Legal Notice: ${noticeMatter.slice(0, 40)}`,
                   "notice",
                   "en",
-                  `legal_notice_${noticeMatter.toLowerCase().slice(0, 20).replace(/\s+/g, "_")}.pdf`
+                  `legal_notice_${noticeMatter.toLowerCase().slice(0, 20).replace(/[^a-z0-9]+/g, "_") || "draft"}.pdf`
                 )
               }
               className="btn-outline inline-flex h-[40px] items-center gap-2 rounded-lg px-4 text-xs sm:text-sm font-medium cursor-pointer"
             >
-              <Download size={14} />
+              <Download size={14} aria-hidden="true" />
               <span>{t.downloadPdf}</span>
             </button>
 
-            <div className="inline-flex flex-wrap items-center gap-2 rounded-lg border border-[#DCD9D0] bg-[#FAF9F6] p-1">
-              <select
-                value={targetLang}
-                onChange={(e) => setTargetLang(e.target.value as AppLanguage)}
-                className="rounded-md border border-[#DCD9D0] bg-white px-2.5 py-1.5 text-xs font-medium text-[#141923] focus:border-[#182D4F] focus:outline-none"
-              >
-                {Object.entries(languages).map(([code, label]) => (
-                  <option key={code} value={code}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-              <button
-                type="button"
-                disabled={translateLoading}
-                onClick={() => onTranslate(targetLang)}
-                className="btn-navy inline-flex h-[32px] items-center gap-1.5 rounded-md px-3.5 text-xs font-medium cursor-pointer"
-              >
-                {translateLoading ? (
-                  <Loader2 size={13} className="animate-spin" />
-                ) : (
-                  <Languages size={13} />
-                )}
-                <span>{t.translateBtn}</span>
-              </button>
-            </div>
+            <LanguageTranslateBar
+              id="notice-target-lang"
+              targetLang={targetLang}
+              onChangeLang={setTargetLang}
+              languages={languages}
+              translateLabel="Select translation language for legal notice"
+              buttonLabel={t.translateBtn}
+              loading={translateLoading}
+              onTranslate={() => onTranslate(targetLang)}
+            />
           </div>
 
           {translatedNotice && (
             <div className="mt-6 border-t border-[#EAE8E1] pt-6">
               <div className="mb-3 flex items-center justify-between">
-                <h4 className="font-serif-display text-xl font-semibold text-[#141923]">
+                <h3 className="font-serif-display text-xl font-semibold text-[#141923]">
                   {t.translatedTitle(translatedLangLabel)}
-                </h4>
+                </h3>
                 <button
                   type="button"
                   onClick={() => {
@@ -289,9 +314,9 @@ export default function NoticeTab({
                   className="btn-outline inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium cursor-pointer"
                 >
                   {copiedTranslatedNotice ? (
-                    <Check size={13} />
+                    <Check size={13} aria-hidden="true" />
                   ) : (
-                    <Copy size={13} />
+                    <Copy size={13} aria-hidden="true" />
                   )}
                   {copiedTranslatedNotice ? t.copiedBtn : t.copyBtn}
                 </button>
@@ -302,24 +327,34 @@ export default function NoticeTab({
               >
                 {translatedNotice.text}
               </pre>
-              <button
-                type="button"
-                disabled={pdfDownloadingKey === "notice_tr"}
-                onClick={() =>
-                  onDownloadPdf(
-                    "notice_tr",
-                    translatedNotice.text,
-                    `Legal Notice (${translatedLangLabel}): ${noticeMatter.slice(0, 40)}`,
-                    "notice",
-                    translatedNotice.lang,
-                    `legal_notice_${translatedNotice.lang}.pdf`
-                  )
-                }
-                className="btn-outline mt-4 inline-flex h-[40px] items-center gap-2 rounded-lg px-4 text-xs sm:text-sm font-medium cursor-pointer"
-              >
-                <Download size={14} />
-                <span>{t.downloadTranslatedPdf(translatedLangLabel)}</span>
-              </button>
+              <div className="mt-4 flex flex-wrap items-center gap-3">
+                <ReadAloudButton
+                  text={translatedNotice.text}
+                  language={translatedNotice.lang}
+                  userApiKey={userApiKey}
+                  t={tTts}
+                  onError={onReportError}
+                  variant="primary"
+                />
+                <button
+                  type="button"
+                  disabled={pdfDownloadingKey === "notice_tr"}
+                  onClick={() =>
+                    onDownloadPdf(
+                      "notice_tr",
+                      translatedNotice.text,
+                      `Legal Notice (${translatedLangLabel}): ${noticeMatter.slice(0, 40)}`,
+                      "notice",
+                      translatedNotice.lang,
+                      `legal_notice_${translatedNotice.lang}.pdf`
+                    )
+                  }
+                  className="btn-outline inline-flex h-[40px] items-center gap-2 rounded-lg px-4 text-xs sm:text-sm font-medium cursor-pointer"
+                >
+                  <Download size={14} aria-hidden="true" />
+                  <span>{t.downloadTranslatedPdf(translatedLangLabel)}</span>
+                </button>
+              </div>
             </div>
           )}
         </div>

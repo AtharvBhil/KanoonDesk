@@ -214,6 +214,156 @@ export const CITIZEN_SCENARIOS: CitizenScenario[] = [
     limitation_period:
       "Strict timelines: Legal Notice within 30 days of memo; Court complaint within 30 days after 15-day notice expires.",
   },
+  {
+    id: "builder_rera_delay",
+    title: "Builder Delaying Flat Possession Beyond Agreed Date",
+    category: "Real Estate & RERA",
+    icon: "🏗️",
+    description:
+      "Homebuyer paid ₹40,00,000 towards a residential flat, but the developer has delayed possession by over 18 months beyond the RERA-registered completion date without paying delay interest.",
+    relevant_acts: [
+      "Real Estate (Regulation and Development) Act, 2016 (RERA)",
+      "Consumer Protection Act, 2019",
+    ],
+    key_sections: [
+      "RERA Section 18(1) - Right to withdraw with full refund + interest, or claim monthly delay interest until handover",
+      "RERA Section 11(4) - Obligations of promoter regarding completion and conveyance",
+      "RERA Section 31 - Filing complaint before the State RERA Authority or Adjudicating Officer",
+      "RERA Section 43 - Appeal to Real Estate Appellate Tribunal within 60 days",
+    ],
+    step_by_step_procedure: [
+      "Step 1: Verify RERA Registration & Date — Download the project's registration details and revised timelines from your State RERA portal.",
+      "Step 2: Send Written Demand Under Section 18 — Issue a formal notice to the builder choosing either possession with monthly delay interest or full refund with prescribed interest.",
+      "Step 3: File Online Complaint Under Section 31 — Submit Form M (Authority) or Form N (Adjudicating Officer for compensation) on the State RERA portal.",
+      "Step 4: Execute Order Under Section 40 — If the builder fails to comply with the RERA refund/interest order, apply for recovery as arrears of land revenue.",
+    ],
+    required_documents: [
+      "Registered Agreement for Sale / Allotment Letter",
+      "All payment receipts and bank loan disbursement statements",
+      "RERA project registration certificate printout",
+      "Builder delay letters or correspondence",
+    ],
+    authorities_portals: [
+      "State RERA Portal (e.g., maharera.maharashtra.gov.in, up-rera.in, rera.karnataka.gov.in)",
+      "Real Estate Regulatory Authority & Adjudicating Officer",
+      "National Consumer Disputes Redressal Commission (NCDRC)",
+    ],
+    limitation_period:
+      "Continuous cause of action until possession or valid termination; RERA appeal within 60 days of order.",
+  },
+  {
+    id: "posh_workplace_harassment",
+    title: "Workplace Sexual Harassment Complaint (POSH Act)",
+    category: "Workplace Rights",
+    icon: "🏢",
+    description:
+      "Employee faced unwelcome verbal/digital conduct or quid pro quo pressure from a senior colleague, and needs confidential statutory redressal at work.",
+    relevant_acts: [
+      "Sexual Harassment of Women at Workplace (Prevention, Prohibition and Redressal) Act, 2013 (POSH Act)",
+      "Bharatiya Nyaya Sanhita, 2023 (Section 75) / IPC Section 354A",
+    ],
+    key_sections: [
+      "POSH Act Section 4 - Mandatory Internal Committee (IC) in workplaces with 10+ employees",
+      "POSH Act Section 6 - Local Committee (LC) at District Officer level for smaller workplaces or complaints against employer",
+      "POSH Act Section 9 - Written complaint within 3 months of last incident (extendable by 3 months)",
+      "POSH Act Section 11 & 13 - Inquiry completion within 90 days and action report within 60 days",
+      "POSH Act Section 16 - Strict prohibition on disclosing complainant's identity",
+    ],
+    step_by_step_procedure: [
+      "Step 1: Preserve Evidence — Save emails, chat messages, call logs, meeting notes, and dates/times of incidents securely outside office systems if needed.",
+      "Step 2: Submit Written Complaint to IC or LC — File 6 copies with supporting documents to the Internal Committee (or District Local Committee via SHe-Box if <10 staff or against employer).",
+      "Step 3: Request Interim Relief (Section 12) — Seek temporary transfer, paid leave, or change of reporting manager during the inquiry.",
+      "Step 4: Cooperate in 90-Day Inquiry & Appeal — Note that conciliation cannot involve monetary settlement (Section 10). Appeals lie within 90 days under Section 18.",
+    ],
+    required_documents: [
+      "Signed written complaint detailing dates, incidents, and witnesses",
+      "Screenshots of emails, messages, or digital communications",
+      "Employment ID / appointment letter and HR policy copy",
+      "Names and contact details of witnesses, if any",
+    ],
+    authorities_portals: [
+      "Ministry of Women & Child Development SHe-Box Portal: https://shebox.wcd.gov.in",
+      "Workplace Internal Committee (IC) / District Local Committee (LC)",
+      "National / State Commission for Women",
+    ],
+    limitation_period:
+      "3 months from the date of incident (or last incident), extendable by another 3 months for sufficient cause (Section 9).",
+  },
+  {
+    id: "motor_accident_claim",
+    title: "Road Accident Compensation & Insurance Claim (MACT)",
+    category: "Motor Vehicles & Insurance",
+    icon: "🚗",
+    description:
+      "Citizen or family member suffered injury or property damage in a motor vehicle accident caused by rash driving, and seeks statutory compensation or hit-and-run relief.",
+    relevant_acts: [
+      "Motor Vehicles Act, 1988 (as amended in 2019)",
+      "Bharatiya Nyaya Sanhita, 2023 / CrPC / BNSS",
+    ],
+    key_sections: [
+      "MV Act Section 166 - Application for compensation before Motor Accidents Claims Tribunal (MACT)",
+      "MV Act Section 164 - No-fault fixed compensation for death (₹5,00,000) or grievous hurt (₹2,50,000)",
+      "MV Act Section 161 - Compensation in hit-and-run motor accidents",
+      "MV Act Section 162 - Golden hour cashless treatment scheme",
+    ],
+    step_by_step_procedure: [
+      "Step 1: Immediate Medical Aid & FIR — Seek emergency treatment (hospitals cannot refuse emergency care) and ensure police register an FIR / General Diary entry.",
+      "Step 2: Collect Accident & Vehicle Details — Note offending vehicle registration number, insurance policy details, driver details, and site photos.",
+      "Step 3: Notify Insurer & Obtain DAR — Police file a Detailed Accident Report (DAR) before MACT; notify your own insurer for cashless/reimbursement cover.",
+      "Step 4: File Claim Before MACT — File under Section 166 (fault-based full compensation) or Section 164 (no-fault) where you reside or where the accident occurred.",
+    ],
+    required_documents: [
+      "Copy of FIR / Police Detailed Accident Report (DAR) and site panchnama",
+      "Hospital discharge summary, medico-legal certificate (MLC), and medical bills",
+      "Vehicle RC, driving licence, and insurance policy certificate",
+      "Income proof (salary slips/ITR) for loss of earnings assessment",
+    ],
+    authorities_portals: [
+      "Motor Accidents Claims Tribunal (MACT) / e-Courts: https://ecourts.gov.in",
+      "Emergency Medical & Police Helpline: 112",
+      "IRDAI Bima Bharosa Portal (Insurance Grievances): https://bimabharosa.irdai.gov.in",
+    ],
+    limitation_period:
+      "6 months from the occurrence of the accident for MACT claim applications (Section 166(3), MV Act).",
+  },
+  {
+    id: "domestic_violence_protection",
+    title: "Domestic Violence Protection, Residence & Maintenance",
+    category: "Family & Citizen Protection",
+    icon: "🛡️",
+    description:
+      "Aggrieved woman facing physical, verbal, emotional, or economic abuse at home seeks urgent protection orders, right to shared household residence, and monetary maintenance.",
+    relevant_acts: [
+      "Protection of Women from Domestic Violence Act, 2005 (PWDVA)",
+      "Bharatiya Nagarik Suraksha Sanhita, 2023 (BNSS Section 144 / former CrPC Section 125 Maintenance)",
+    ],
+    key_sections: [
+      "PWDVA Section 12 - Application to Magistrate for relief (disposal target 60 days)",
+      "PWDVA Section 17 - Right to reside in the shared household regardless of title",
+      "PWDVA Section 18 & 19 - Protection orders and Residence orders",
+      "PWDVA Section 20 & 23 - Monetary relief / maintenance and ex-parte interim orders",
+      "BNSS Section 144 (CrPC 125) - Statutory maintenance for wife, children, and parents",
+    ],
+    step_by_step_procedure: [
+      "Step 1: Ensure Immediate Safety — Call Women Helpline 181 or Emergency 112, or approach the nearest One Stop Centre (Sakhi Centre) or Protection Officer.",
+      "Step 2: File Domestic Incident Report (DIR) — Request the Protection Officer or Service Provider to record a DIR with details of abuse and immediate needs.",
+      "Step 3: Apply Before Judicial Magistrate (Section 12) — Seek interim ex-parte Protection (Section 18), Residence (Section 19), and Maintenance (Section 20/23) orders; free legal aid is available via DLSA.",
+      "Step 4: Enforce Orders — Breach of a Protection Order by the respondent is a cognizable, non-bailable offence under Section 31 of PWDVA.",
+    ],
+    required_documents: [
+      "Marriage proof / proof of domestic relationship in shared household",
+      "Medical records, injury photos, or police complaints (if any)",
+      "Proof of financial expenses, rent, or respondent's income if available",
+      "Domestic Incident Report (DIR) prepared by Protection Officer",
+    ],
+    authorities_portals: [
+      "Women Helpline: 181 | National Emergency: 112",
+      "National Commission for Women: https://ncwapps.nic.in (24x7 Helpline: 7827170170)",
+      "NALSA / District Legal Services Authority (Free Legal Aid): https://nalsa.gov.in (Helpline: 15100)",
+    ],
+    limitation_period:
+      "No rigid bar while continuing abuse persists; approach Magistrate promptly for interim protection orders.",
+  },
 ];
 
 export interface JargonEntry {

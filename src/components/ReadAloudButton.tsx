@@ -44,7 +44,7 @@ export default function ReadAloudButton({
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const sessionIdRef = useRef(0);
-  const abortRef = useRef<AbortController | null>(null);
+  const abortControllersRef = useRef<Set<AbortController>>(new Set());
   const blobUrlsRef = useRef<Map<number, string>>(new Map());
   const inflightRef = useRef<Map<number, Promise<string>>>(new Map());
 
@@ -58,10 +58,10 @@ export default function ReadAloudButton({
 
   const stopPlayback = useCallback(() => {
     sessionIdRef.current += 1;
-    if (abortRef.current) {
-      abortRef.current.abort();
-      abortRef.current = null;
+    for (const controller of abortControllersRef.current) {
+      controller.abort();
     }
+    abortControllersRef.current.clear();
     const audio = audioRef.current;
     if (audio) {
       audio.pause();
@@ -100,7 +100,7 @@ export default function ReadAloudButton({
 
       const promise = (async () => {
         const controller = new AbortController();
-        abortRef.current = controller;
+        abortControllersRef.current.add(controller);
         const timer = setTimeout(() => controller.abort(), 35000);
 
         try {
@@ -143,6 +143,7 @@ export default function ReadAloudButton({
           return url;
         } finally {
           clearTimeout(timer);
+          abortControllersRef.current.delete(controller);
           inflightRef.current.delete(chunkIdx);
         }
       })();
@@ -346,14 +347,18 @@ export default function ReadAloudButton({
             variant === "primary" ? "btn-navy" : "btn-outline"
           } inline-flex h-[40px] items-center gap-2 rounded-lg px-4 text-xs sm:text-sm font-medium cursor-pointer`}
         >
-          <Volume2 size={15} />
+          <Volume2 size={15} aria-hidden="true" />
           <span>{t.readAloud}</span>
         </button>
       ) : (
-        <div className="inline-flex flex-wrap items-center gap-2 rounded-lg border border-[#182D4F]/25 bg-[#F4F6FA] px-2.5 py-1.5">
+        <div
+          role="status"
+          aria-live="polite"
+          className="inline-flex flex-wrap items-center gap-2 rounded-lg border border-[#182D4F]/25 bg-[#F4F6FA] px-2.5 py-1.5"
+        >
           {mode === "loading" ? (
             <span className="inline-flex items-center gap-1.5 px-1.5 text-xs font-medium text-[#182D4F]">
-              <Loader2 size={14} className="animate-spin" />
+              <Loader2 size={14} className="animate-spin" aria-hidden="true" />
               <span>{t.generatingAudio}</span>
             </span>
           ) : (
@@ -362,7 +367,11 @@ export default function ReadAloudButton({
               onClick={handlePauseOrResume}
               className="inline-flex h-[28px] items-center gap-1.5 rounded-md bg-[#182D4F] px-2.5 text-xs font-medium text-white hover:bg-[#10203A] cursor-pointer"
             >
-              {mode === "playing" ? <Pause size={12} /> : <Play size={12} />}
+              {mode === "playing" ? (
+                <Pause size={12} aria-hidden="true" />
+              ) : (
+                <Play size={12} aria-hidden="true" />
+              )}
               <span>{mode === "playing" ? t.pause : t.resume}</span>
             </button>
           )}
@@ -372,7 +381,7 @@ export default function ReadAloudButton({
             onClick={stopPlayback}
             className="inline-flex h-[28px] items-center gap-1 rounded-md border border-[#DCD9D0] bg-white px-2.5 text-xs font-medium text-[#374151] hover:bg-[#F3F1EB] cursor-pointer"
           >
-            <Square size={11} />
+            <Square size={11} aria-hidden="true" />
             <span>{t.stop}</span>
           </button>
 
@@ -383,7 +392,7 @@ export default function ReadAloudButton({
           </span>
 
           {usingBrowserFallback && (
-            <span className="text-[0.68rem] text-[#6B7280]">
+            <span className="text-[0.68rem] text-[#525A65]">
               ({t.browserFallbackNote})
             </span>
           )}

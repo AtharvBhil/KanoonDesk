@@ -1,27 +1,71 @@
 import { NextRequest, NextResponse } from "next/server";
-import { generateLegalNotice, DEFAULT_MODEL } from "@/lib/gemini_engine";
+import {
+  generateLegalNotice,
+  DEFAULT_MODEL,
+  GEMINI_MODELS,
+} from "@/lib/gemini_engine";
+import {
+  errorResponseFromException,
+  parseJsonBody,
+  resolveAllowedModel,
+  sanitizeBoundedString,
+  validateOptionalApiKey,
+} from "@/lib/request_validation";
+
+const ALLOWED_MODEL_IDS = GEMINI_MODELS.map((m) => m.id);
 
 export async function POST(req: NextRequest) {
   try {
-    const body = await req.json();
-    const {
-      scenarioTitle = "Legal Demand",
-      senderName = "",
-      recipientName = "",
-      claimAmount = "",
-      factsSummary = "",
-      demands = "",
-      apiKey = null,
-      modelName = DEFAULT_MODEL,
-    } = body;
+    const body = await parseJsonBody(req, 128 * 1024);
+    const scenarioTitle = sanitizeBoundedString(body.scenarioTitle, {
+      field: "scenarioTitle",
+      maxLength: 500,
+      required: true,
+      emptyMessage: "Matter / Dispute title cannot be empty.",
+    });
+    const senderName = sanitizeBoundedString(body.senderName, {
+      field: "senderName",
+      maxLength: 500,
+      required: true,
+      emptyMessage: "Sender details cannot be empty.",
+    });
+    const recipientName = sanitizeBoundedString(body.recipientName, {
+      field: "recipientName",
+      maxLength: 500,
+      required: true,
+      emptyMessage: "Recipient details cannot be empty.",
+    });
+    const claimAmount = sanitizeBoundedString(body.claimAmount, {
+      field: "claimAmount",
+      maxLength: 200,
+      required: false,
+    });
+    const factsSummary = sanitizeBoundedString(body.factsSummary, {
+      field: "factsSummary",
+      maxLength: 8000,
+      required: true,
+      emptyMessage: "Key facts cannot be empty.",
+    });
+    const demands = sanitizeBoundedString(body.demands, {
+      field: "demands",
+      maxLength: 4000,
+      required: true,
+      emptyMessage: "Specific demands cannot be empty.",
+    });
+    const apiKey = validateOptionalApiKey(body.apiKey);
+    const modelName = resolveAllowedModel(
+      body.modelName,
+      ALLOWED_MODEL_IDS,
+      DEFAULT_MODEL
+    );
 
     const result = await generateLegalNotice(
-      String(scenarioTitle),
-      String(senderName),
-      String(recipientName),
-      String(claimAmount),
-      String(factsSummary),
-      String(demands),
+      scenarioTitle,
+      senderName,
+      recipientName,
+      claimAmount,
+      factsSummary,
+      demands,
       apiKey,
       modelName
     );
@@ -32,12 +76,6 @@ export async function POST(req: NextRequest) {
     }
     return NextResponse.json(result);
   } catch (err) {
-    return NextResponse.json(
-      {
-        success: false,
-        error: err instanceof Error ? err.message : String(err),
-      },
-      { status: 500 }
-    );
+    return errorResponseFromException(err);
   }
 }

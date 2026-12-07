@@ -10,6 +10,7 @@ import fs from "fs";
 import path from "path";
 import PDFDocument from "pdfkit";
 import { SUPPORTED_LANGUAGES } from "./legal_knowledge";
+import { stripDecorativeEmoji } from "./text_utils";
 
 const BRAND_NAVY = "#182D4F";
 const BRAND_DARK = "#141923";
@@ -23,18 +24,7 @@ const WARNING_TITLE = "#92400E";
 const WARNING_BODY = "#78350F";
 
 function stripEmoji(text: string): string {
-  return (
-    text
-      .split("•")
-      .join("-")
-      // Remove ZWJ emoji sequences & standalone emojis/pictographs across all Unicode blocks (incl. U+23F3 hourglass)
-      .replace(/\p{Extended_Pictographic}(?:[\uFE0E\uFE0F\u20E3]|\u200D\p{Extended_Pictographic})*/gu, "")
-      .replace(/\p{Emoji_Presentation}/gu, "")
-      .replace(/[\u2300-\u27BF\uFE00-\uFE0F\u20E3]/g, "")
-      .replace(/[\u{10000}-\u{10FFFF}]/gu, "")
-      .replace(/[ \t]{2,}/g, " ")
-      .trim()
-  );
+  return stripDecorativeEmoji(text, "-");
 }
 
 function isDisclaimerOrDividerLine(line: string): boolean {
@@ -153,12 +143,22 @@ function detectCharScript(ch: string, prevScript: ScriptKey): ScriptKey {
   return "latin";
 }
 
+const FONT_PATH_CACHE = new Map<string, string | null>();
+
 function resolveFontPath(fileName: string): string | null {
+  if (FONT_PATH_CACHE.has(fileName)) {
+    return FONT_PATH_CACHE.get(fileName) ?? null;
+  }
   const local = path.join(process.cwd(), "fonts", fileName);
-  if (fs.existsSync(local)) return local;
-  const sys = path.join("/usr/share/fonts/noto", fileName);
-  if (fs.existsSync(sys)) return sys;
-  return null;
+  let resolved: string | null = null;
+  if (fs.existsSync(local)) {
+    resolved = local;
+  } else {
+    const sys = path.join("/usr/share/fonts/noto", fileName);
+    if (fs.existsSync(sys)) resolved = sys;
+  }
+  FONT_PATH_CACHE.set(fileName, resolved);
+  return resolved;
 }
 
 /**
@@ -331,32 +331,37 @@ export async function generatePdf(
     const TIMES_ITALIC = "Times-Italic";
     const TIMES_BOLD_ITALIC = "Times-BoldItalic";
 
-    const scriptFontMap: Record<ScriptKey, { reg: string; bold: string }> = {
-      latin: { reg: TIMES_REG, bold: TIMES_BOLD },
-      devanagari: { reg: TIMES_REG, bold: TIMES_BOLD },
-      bengali: { reg: TIMES_REG, bold: TIMES_BOLD },
-      gurmukhi: { reg: TIMES_REG, bold: TIMES_BOLD },
-      gujarati: { reg: TIMES_REG, bold: TIMES_BOLD },
-      oriya: { reg: TIMES_REG, bold: TIMES_BOLD },
-      tamil: { reg: TIMES_REG, bold: TIMES_BOLD },
-      telugu: { reg: TIMES_REG, bold: TIMES_BOLD },
-      kannada: { reg: TIMES_REG, bold: TIMES_BOLD },
-      malayalam: { reg: TIMES_REG, bold: TIMES_BOLD },
-      urdu: { reg: TIMES_REG, bold: TIMES_BOLD },
-    };
+    const scriptSpecMap = new Map<ScriptKey, ScriptFontSpec>(
+      SCRIPT_SPECS.map((spec) => [spec.key, spec])
+    );
+    const registeredScripts = new Map<
+      ScriptKey,
+      { reg: string; bold: string }
+    >();
 
-    for (const spec of SCRIPT_SPECS) {
+    // Lazily register Indic/Urdu TTF fonts only for scripts actually used in the document
+    const ensureScriptFonts = (script: ScriptKey) => {
+      const cached = registeredScripts.get(script);
+      if (cached) return cached;
+      const spec = scriptSpecMap.get(script);
+      if (!spec) {
+        const fallback = { reg: TIMES_REG, bold: TIMES_BOLD };
+        registeredScripts.set(script, fallback);
+        return fallback;
+      }
       const regPath = resolveFontPath(spec.regularFile);
       const boldPath = resolveFontPath(spec.boldFile);
       const regName = `font-${spec.key}-reg`;
       const boldName = `font-${spec.key}-bold`;
       if (regPath) doc.registerFont(regName, regPath);
       if (boldPath) doc.registerFont(boldName, boldPath);
-      scriptFontMap[spec.key] = {
+      const entry = {
         reg: regPath ? regName : TIMES_REG,
         bold: boldPath ? boldName : regPath ? regName : TIMES_BOLD,
       };
-    }
+      registeredScripts.set(script, entry);
+      return entry;
+    };
 
     const pickFont = (
       seg: StyledSegment,
@@ -372,7 +377,7 @@ export async function generatePdf(
         if (isItalic) return TIMES_ITALIC;
         return TIMES_REG;
       }
-      const fonts = scriptFontMap[seg.script] ?? scriptFontMap.latin;
+      const fonts = ensureScriptFonts(seg.script);
       return isBold ? fonts.bold : fonts.reg;
     };
 

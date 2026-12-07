@@ -1,9 +1,11 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Loader2, Send, Download, Languages } from "lucide-react";
+import { Loader2, Send, Download } from "lucide-react";
 import MarkdownRenderer from "./MarkdownRenderer";
 import ApiErrorBanner from "./ApiErrorBanner";
+import LanguageTranslateBar from "./LanguageTranslateBar";
+import ReadAloudButton from "./ReadAloudButton";
 import type { ChatMessage } from "@/lib/gemini_engine";
 import type { AppLanguage, UIStrings } from "@/lib/i18n";
 
@@ -16,11 +18,14 @@ interface QnaTabProps {
   translateLoading: boolean;
   selectedLanguage: AppLanguage;
   languages: Record<string, string>;
+  userApiKey: string;
   t: UIStrings["qna"];
+  tTts: UIStrings["tts"];
   tErrors: UIStrings["errors"];
   pdfDownloadingKey: string | null;
   apiError: { message: string; requiresApiKey?: boolean } | null;
   onDismissError: () => void;
+  onReportError: (err: { message: string; requiresApiKey?: boolean }) => void;
   onOpenSettings: () => void;
   onSendQuery: (queryText: string) => void;
   onTranslateLatest: (targetLang: AppLanguage) => void;
@@ -43,11 +48,14 @@ export default function QnaTab({
   translateLoading,
   selectedLanguage,
   languages,
+  userApiKey,
   t,
+  tTts,
   tErrors,
   pdfDownloadingKey,
   apiError,
   onDismissError,
+  onReportError,
   onOpenSettings,
   onSendQuery,
   onTranslateLatest,
@@ -64,22 +72,25 @@ export default function QnaTab({
   }, [selectedLanguage]);
 
   const langLabel = languages[selectedLanguage] ?? "English";
+  const latestAssistantMsg = [...chatHistory]
+    .reverse()
+    .find((m) => m.role === "assistant");
 
   return (
     <section className="paper-card rounded-2xl p-6 sm:p-8">
       <div className="border-b border-[#EAE8E1] pb-5">
-        <div className="font-mono-label text-[0.7rem] font-medium tracking-wider text-[#6B7280] uppercase">
+        <div className="font-mono-label text-[0.7rem] font-medium tracking-wider text-[#525A65] uppercase">
           {t.eyebrow}
         </div>
-        <h3 className="font-serif-display mt-1 text-2xl font-semibold text-[#141923]">
+        <h2 className="font-serif-display mt-1 text-2xl font-semibold text-[#141923]">
           {t.title}
-        </h3>
-        <p className="mt-1 text-sm text-[#4B5563]">{t.description}</p>
+        </h2>
+        <p className="mt-1 text-sm text-[#374151]">{t.description}</p>
       </div>
 
       {hasActiveDoc && (
         <div className="mt-5">
-          <div className="font-mono-label mb-2.5 text-[0.7rem] font-medium tracking-wider text-[#6B7280] uppercase">
+          <div className="font-mono-label mb-2.5 text-[0.7rem] font-medium tracking-wider text-[#525A65] uppercase">
             {t.quickQuestionsLabel}
           </div>
           <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
@@ -100,7 +111,7 @@ export default function QnaTab({
 
       <hr className="my-6 border-[#EAE8E1]" />
 
-      <div>
+      <div aria-live="polite">
         {chatHistory.map((msg, idx) =>
           msg.role === "user" ? (
             <div key={idx} className="chat-user">
@@ -120,9 +131,16 @@ export default function QnaTab({
                 </div>
               </div>
               {msg.translated && (
-                <div className="chat-assistant chat-translated">
+                <div
+                  dir={msg.translatedLang === "ur" ? "rtl" : "ltr"}
+                  className="chat-assistant chat-translated"
+                >
                   <div className="font-mono-label text-[0.68rem] font-medium tracking-wider text-[#B45309] uppercase">
-                    {t.translationLabel(langLabel)}
+                    {t.translationLabel(
+                      languages[msg.translatedLang ?? ""] ??
+                        languages[targetLang] ??
+                        langLabel
+                    )}
                   </div>
                   <div className="mt-2">
                     <MarkdownRenderer content={msg.translated} />
@@ -134,71 +152,78 @@ export default function QnaTab({
         )}
 
         {chatLoading && (
-          <div className="chat-assistant flex items-center gap-2 text-sm text-[#182D4F]">
-            <Loader2 size={16} className="animate-spin" />
-            {t.analyzing}
+          <div
+            role="status"
+            className="chat-assistant flex items-center gap-2 text-sm text-[#182D4F]"
+          >
+            <Loader2 size={16} className="animate-spin" aria-hidden="true" />
+            <span>{t.analyzing}</span>
           </div>
         )}
       </div>
 
       {chatHistory.length > 1 && (
         <div className="mt-4 flex flex-wrap items-center gap-3">
+          {latestAssistantMsg && (
+            <ReadAloudButton
+              text={latestAssistantMsg.translated || latestAssistantMsg.content}
+              language={
+                latestAssistantMsg.translated
+                  ? (latestAssistantMsg.translatedLang ?? targetLang)
+                  : "en"
+              }
+              userApiKey={userApiKey}
+              t={tTts}
+              onError={onReportError}
+              variant="outline"
+            />
+          )}
+
           <button
             type="button"
             disabled={pdfDownloadingKey === "chat"}
             onClick={() => {
-              const targetLangName = languages[targetLang] ?? langLabel;
               const chatMd = chatHistory
                 .map((m) => {
                   const role =
                     m.role === "user" ? t.citizenQuery : t.counselLabel;
+                  const trLangName =
+                    languages[m.translatedLang ?? ""] ??
+                    languages[targetLang] ??
+                    langLabel;
                   const trBlock = m.translated
-                    ? `\n\n#### ${t.translationLabel(targetLangName)}\n${m.translated}`
+                    ? `\n\n#### ${t.translationLabel(trLangName)}\n${m.translated}`
                     : "";
                   return `### ${role}\n${m.content}${trBlock}\n\n---\n\n`;
                 })
                 .join("");
+              const pdfLang =
+                latestAssistantMsg?.translatedLang ?? selectedLanguage;
               onDownloadPdf(
                 "chat",
                 chatMd,
                 "Legal Consultation Record",
                 "chat",
-                selectedLanguage,
+                pdfLang,
                 "legal_qa_consultation.pdf"
               );
             }}
             className="btn-outline inline-flex h-[40px] items-center gap-2 rounded-lg px-4 text-xs sm:text-sm font-medium cursor-pointer"
           >
-            <Download size={14} />
+            <Download size={14} aria-hidden="true" />
             <span>{t.exportPdf}</span>
           </button>
 
-          <div className="inline-flex flex-wrap items-center gap-2 rounded-lg border border-[#DCD9D0] bg-[#FAF9F6] p-1">
-            <select
-              value={targetLang}
-              onChange={(e) => setTargetLang(e.target.value as AppLanguage)}
-              className="rounded-md border border-[#DCD9D0] bg-white px-2.5 py-1.5 text-xs font-medium text-[#141923] focus:border-[#182D4F] focus:outline-none"
-            >
-              {Object.entries(languages).map(([code, label]) => (
-                <option key={code} value={code}>
-                  {label}
-                </option>
-              ))}
-            </select>
-            <button
-              type="button"
-              disabled={translateLoading}
-              onClick={() => onTranslateLatest(targetLang)}
-              className="btn-navy inline-flex h-[32px] items-center gap-1.5 rounded-md px-3.5 text-xs font-medium cursor-pointer"
-            >
-              {translateLoading ? (
-                <Loader2 size={13} className="animate-spin" />
-              ) : (
-                <Languages size={13} />
-              )}
-              <span>{t.translateBtn}</span>
-            </button>
-          </div>
+          <LanguageTranslateBar
+            id="qna-target-lang"
+            targetLang={targetLang}
+            onChangeLang={setTargetLang}
+            languages={languages}
+            translateLabel="Select translation language for Q&A response"
+            buttonLabel={t.translateBtn}
+            loading={translateLoading}
+            onTranslate={() => onTranslateLatest(targetLang)}
+          />
         </div>
       )}
 
@@ -217,19 +242,23 @@ export default function QnaTab({
         }}
         className="mt-5 flex gap-2.5"
       >
+        <label htmlFor="qna-query-input" className="sr-only">
+          {t.inputPlaceholder}
+        </label>
         <input
+          id="qna-query-input"
           type="text"
           value={chatInput}
           onChange={(e) => setChatInput(e.target.value)}
           placeholder={t.inputPlaceholder}
-          className="flex-1 rounded-lg border border-[#DCD9D0] bg-[#F9F8F5] px-4 py-3 text-sm text-[#141923] placeholder:text-[#9CA3AF] focus:border-[#182D4F] focus:bg-white focus:outline-none"
+          className="flex-1 rounded-lg border border-[#DCD9D0] bg-[#F9F8F5] px-4 py-3 text-sm text-[#141923] placeholder:text-[#525A65] focus:border-[#182D4F] focus:bg-white"
         />
         <button
           type="submit"
           disabled={chatLoading || !chatInput.trim()}
           className="btn-navy inline-flex items-center gap-2 rounded-lg px-5 text-sm font-medium cursor-pointer"
         >
-          <Send size={15} />
+          <Send size={15} aria-hidden="true" />
           <span>{t.askBtn}</span>
         </button>
       </form>

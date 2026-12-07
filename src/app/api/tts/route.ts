@@ -1,20 +1,27 @@
 import { NextRequest, NextResponse } from "next/server";
 import { generateSpeechAudio } from "@/lib/gemini_engine";
+import { SUPPORTED_LANGUAGES } from "@/lib/legal_knowledge";
+import {
+  errorResponseFromException,
+  parseJsonBody,
+  sanitizeBoundedString,
+  validateLanguage,
+  validateOptionalApiKey,
+} from "@/lib/request_validation";
 
 export async function POST(req: NextRequest) {
   try {
-    const body = await req.json();
-    const {
-      text = "",
-      language = "en",
-      apiKey = null,
-    } = body;
+    const body = await parseJsonBody(req, 64 * 1024);
+    const text = sanitizeBoundedString(body.text, {
+      field: "text",
+      maxLength: 2500,
+      required: true,
+      emptyMessage: "No spoken text provided.",
+    });
+    const language = validateLanguage(body.language, SUPPORTED_LANGUAGES, "en");
+    const apiKey = validateOptionalApiKey(body.apiKey);
 
-    const result = await generateSpeechAudio(
-      String(text),
-      String(language),
-      apiKey
-    );
+    const result = await generateSpeechAudio(text, language, apiKey);
 
     if (!result.audioBuffer) {
       return NextResponse.json(
@@ -36,12 +43,6 @@ export async function POST(req: NextRequest) {
       },
     });
   } catch (err) {
-    return NextResponse.json(
-      {
-        success: false,
-        error: err instanceof Error ? err.message : String(err),
-      },
-      { status: 500 }
-    );
+    return errorResponseFromException(err);
   }
 }

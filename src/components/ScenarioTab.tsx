@@ -1,9 +1,11 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Loader2, ArrowRight, Download, Languages } from "lucide-react";
+import { Loader2, ArrowRight, Download } from "lucide-react";
 import MarkdownRenderer from "./MarkdownRenderer";
 import ApiErrorBanner from "./ApiErrorBanner";
+import LanguageTranslateBar from "./LanguageTranslateBar";
+import ReadAloudButton from "./ReadAloudButton";
 import type { CitizenScenario } from "@/lib/legal_knowledge";
 import type { AppLanguage, UIStrings } from "@/lib/i18n";
 
@@ -22,11 +24,14 @@ interface ScenarioTabProps {
   translateLoading: boolean;
   selectedLanguage: AppLanguage;
   languages: Record<string, string>;
+  userApiKey: string;
   t: UIStrings["scenario"];
+  tTts: UIStrings["tts"];
   tErrors: UIStrings["errors"];
   pdfDownloadingKey: string | null;
   apiError: { message: string; requiresApiKey?: boolean } | null;
   onDismissError: () => void;
+  onReportError: (err: { message: string; requiresApiKey?: boolean }) => void;
   onOpenSettings: () => void;
   onRunScenario: (description: string) => void;
   onTranslate: (targetLang: AppLanguage) => void;
@@ -55,11 +60,14 @@ export default function ScenarioTab({
   translateLoading,
   selectedLanguage,
   languages,
+  userApiKey,
   t,
+  tTts,
   tErrors,
   pdfDownloadingKey,
   apiError,
   onDismissError,
+  onReportError,
   onOpenSettings,
   onRunScenario,
   onTranslate,
@@ -85,41 +93,47 @@ export default function ScenarioTab({
   return (
     <section className="paper-card rounded-2xl p-6 sm:p-8">
       <div className="border-b border-[#EAE8E1] pb-5">
-        <div className="font-mono-label text-[0.7rem] font-medium tracking-wider text-[#6B7280] uppercase">
+        <div className="font-mono-label text-[0.7rem] font-medium tracking-wider text-[#525A65] uppercase">
           {t.eyebrow}
         </div>
-        <h3 className="font-serif-display mt-1 text-2xl font-semibold text-[#141923]">
+        <h2 className="font-serif-display mt-1 text-2xl font-semibold text-[#141923]">
           {t.title}
-        </h3>
-        <p className="mt-1 text-sm text-[#4B5563]">{t.description}</p>
-        <p className="mt-2 inline-block rounded-md border border-[#E5E3DC] bg-[#FAF9F6] px-2.5 py-1 text-xs text-[#4B5563]">
+        </h2>
+        <p className="mt-1 text-sm text-[#374151]">{t.description}</p>
+        <p className="mt-2 inline-block rounded-md border border-[#E5E3DC] bg-[#FAF9F6] px-2.5 py-1 text-xs text-[#374151]">
           {t.standaloneNote}
         </p>
       </div>
 
       <div className="mt-5">
-        <span className="font-mono-label mb-2 block text-[0.7rem] font-medium tracking-wider text-[#6B7280] uppercase">
+        <span className="font-mono-label mb-2 block text-[0.7rem] font-medium tracking-wider text-[#525A65] uppercase">
           {t.inputModeLabel}
         </span>
-        <div className="inline-flex rounded-lg border border-[#DCD9D0] bg-[#F7F6F2] p-0.5">
+        <div
+          role="group"
+          aria-label={t.inputModeLabel}
+          className="inline-flex rounded-lg border border-[#DCD9D0] bg-[#F7F6F2] p-0.5"
+        >
           <button
             type="button"
+            aria-pressed={scenarioMode === "preset"}
             onClick={() => setScenarioMode("preset")}
             className={`rounded-md px-3.5 py-1.5 text-xs font-medium transition cursor-pointer ${
               scenarioMode === "preset"
                 ? "bg-white text-[#141923] shadow-sm"
-                : "text-[#6B7280] hover:text-[#141923]"
+                : "text-[#525A65] hover:text-[#141923]"
             }`}
           >
             {t.presetModeBtn}
           </button>
           <button
             type="button"
+            aria-pressed={scenarioMode === "custom"}
             onClick={() => setScenarioMode("custom")}
             className={`rounded-md px-3.5 py-1.5 text-xs font-medium transition cursor-pointer ${
               scenarioMode === "custom"
                 ? "bg-white text-[#141923] shadow-sm"
-                : "text-[#6B7280] hover:text-[#141923]"
+                : "text-[#525A65] hover:text-[#141923]"
             }`}
           >
             {t.customModeBtn}
@@ -130,13 +144,17 @@ export default function ScenarioTab({
       {scenarioMode === "preset" && selectedScenarioObj ? (
         <div className="mt-5 space-y-4">
           <div>
-            <label className="font-mono-label mb-1.5 block text-[0.7rem] font-medium tracking-wider text-[#6B7280] uppercase">
+            <label
+              htmlFor="scenario-preset-select"
+              className="font-mono-label mb-1.5 block text-[0.7rem] font-medium tracking-wider text-[#525A65] uppercase"
+            >
               {t.selectScenarioLabel}
             </label>
             <select
+              id="scenario-preset-select"
               value={selectedScenarioId}
               onChange={(e) => onScenarioChange(e.target.value)}
-              className="w-full rounded-lg border border-[#DCD9D0] bg-[#F9F8F5] px-3 py-2.5 text-sm text-[#141923] focus:border-[#182D4F] focus:bg-white focus:outline-none"
+              className="w-full rounded-lg border border-[#DCD9D0] bg-[#F9F8F5] px-3 py-2.5 text-sm text-[#141923] focus:border-[#182D4F] focus:bg-white"
             >
               {scenarios.map((s) => (
                 <option key={s.id} value={s.id}>
@@ -154,42 +172,55 @@ export default function ScenarioTab({
           <button
             type="button"
             disabled={scenarioLoading}
+            aria-busy={scenarioLoading}
             onClick={() => onRunScenario(selectedScenarioObj.description)}
             className="btn-navy inline-flex h-[42px] items-center gap-2 rounded-lg px-5 text-sm font-medium cursor-pointer"
           >
-            {scenarioLoading && <Loader2 size={15} className="animate-spin" />}
+            {scenarioLoading && (
+              <Loader2 size={15} className="animate-spin" aria-hidden="true" />
+            )}
             <span>{t.findProcedureBtn}</span>
-            <ArrowRight size={14} />
+            <ArrowRight size={14} aria-hidden="true" />
           </button>
         </div>
       ) : (
         <div className="mt-5 space-y-4">
           <div>
-            <label className="font-mono-label mb-1.5 block text-[0.7rem] font-medium tracking-wider text-[#6B7280] uppercase">
+            <label
+              htmlFor="scenario-custom-textarea"
+              className="font-mono-label mb-1.5 block text-[0.7rem] font-medium tracking-wider text-[#525A65] uppercase"
+            >
               {t.describeIssueLabel}
             </label>
             <textarea
+              id="scenario-custom-textarea"
               rows={4}
               value={customProblemText}
               onChange={(e) => setCustomProblemText(e.target.value)}
               placeholder={t.customPlaceholder}
-              className="w-full rounded-lg border border-[#DCD9D0] bg-[#F9F8F5] p-3 text-sm text-[#141923] placeholder:text-[#9CA3AF] focus:border-[#182D4F] focus:bg-white focus:outline-none"
+              className="w-full rounded-lg border border-[#DCD9D0] bg-[#F9F8F5] p-3 text-sm text-[#141923] placeholder:text-[#525A65] focus:border-[#182D4F] focus:bg-white"
             />
           </div>
           {scenarioWarning && (
-            <div className="rounded-lg border border-amber-300 bg-[#FFFBEB] px-3.5 py-2 text-xs text-[#92400E]">
+            <div
+              role="alert"
+              className="rounded-lg border border-amber-300 bg-[#FFFBEB] px-3.5 py-2 text-xs text-[#92400E]"
+            >
               {scenarioWarning}
             </div>
           )}
           <button
             type="button"
             disabled={scenarioLoading}
+            aria-busy={scenarioLoading}
             onClick={() => onRunScenario(customProblemText)}
             className="btn-navy inline-flex h-[42px] items-center gap-2 rounded-lg px-5 text-sm font-medium cursor-pointer"
           >
-            {scenarioLoading && <Loader2 size={15} className="animate-spin" />}
+            {scenarioLoading && (
+              <Loader2 size={15} className="animate-spin" aria-hidden="true" />
+            )}
             <span>{t.analyzeCustomBtn}</span>
-            <ArrowRight size={14} />
+            <ArrowRight size={14} aria-hidden="true" />
           </button>
         </div>
       )}
@@ -204,17 +235,26 @@ export default function ScenarioTab({
 
       {scenarioText && (
         <div className="mt-6 border-t border-[#EAE8E1] pt-6">
-          <div className="font-mono-label text-[0.7rem] font-medium tracking-wider text-[#6B7280] uppercase">
+          <div className="font-mono-label text-[0.7rem] font-medium tracking-wider text-[#525A65] uppercase">
             {t.actionPlanEyebrow}
           </div>
-          <h4 className="font-serif-display mt-1 mb-3 text-xl font-semibold text-[#141923]">
+          <h3 className="font-serif-display mt-1 mb-3 text-xl font-semibold text-[#141923]">
             {t.roadmapTitle}
-          </h4>
+          </h3>
           <div className="rounded-xl border border-[#EAE8E1] bg-[#FAF9F6] p-6">
             <MarkdownRenderer content={scenarioText} />
           </div>
 
           <div className="mt-5 flex flex-wrap items-center gap-3">
+            <ReadAloudButton
+              text={scenarioText}
+              language="en"
+              userApiKey={userApiKey}
+              t={tTts}
+              onError={onReportError}
+              variant="primary"
+            />
+
             <button
               type="button"
               disabled={pdfDownloadingKey === "scenario"}
@@ -230,67 +270,61 @@ export default function ScenarioTab({
               }
               className="btn-outline inline-flex h-[40px] items-center gap-2 rounded-lg px-4 text-xs sm:text-sm font-medium cursor-pointer"
             >
-              <Download size={14} />
+              <Download size={14} aria-hidden="true" />
               <span>{t.downloadPdf}</span>
             </button>
 
-            <div className="inline-flex flex-wrap items-center gap-2 rounded-lg border border-[#DCD9D0] bg-[#FAF9F6] p-1">
-              <select
-                value={targetLang}
-                onChange={(e) => setTargetLang(e.target.value as AppLanguage)}
-                className="rounded-md border border-[#DCD9D0] bg-white px-2.5 py-1.5 text-xs font-medium text-[#141923] focus:border-[#182D4F] focus:outline-none"
-              >
-                {Object.entries(languages).map(([code, label]) => (
-                  <option key={code} value={code}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-              <button
-                type="button"
-                disabled={translateLoading}
-                onClick={() => onTranslate(targetLang)}
-                className="btn-navy inline-flex h-[32px] items-center gap-1.5 rounded-md px-3.5 text-xs font-medium cursor-pointer"
-              >
-                {translateLoading ? (
-                  <Loader2 size={13} className="animate-spin" />
-                ) : (
-                  <Languages size={13} />
-                )}
-                <span>{t.translateBtn}</span>
-              </button>
-            </div>
+            <LanguageTranslateBar
+              id="scenario-target-lang"
+              targetLang={targetLang}
+              onChangeLang={setTargetLang}
+              languages={languages}
+              translateLabel="Select translation language for procedure roadmap"
+              buttonLabel={t.translateBtn}
+              loading={translateLoading}
+              onTranslate={() => onTranslate(targetLang)}
+            />
           </div>
 
           {translatedScenario && (
             <div className="mt-6 border-t border-[#EAE8E1] pt-6">
-              <h4 className="font-serif-display mb-3 text-xl font-semibold text-[#141923]">
+              <h3 className="font-serif-display mb-3 text-xl font-semibold text-[#141923]">
                 {t.translatedTitle(translatedLangLabel)}
-              </h4>
+              </h3>
               <div
                 dir={translatedScenario.lang === "ur" ? "rtl" : "ltr"}
                 className="rounded-xl border border-[#EAE8E1] bg-[#FFFDF8] p-6"
               >
                 <MarkdownRenderer content={translatedScenario.text} />
               </div>
-              <button
-                type="button"
-                disabled={pdfDownloadingKey === "scenario_tr"}
-                onClick={() =>
-                  onDownloadPdf(
-                    "scenario_tr",
-                    translatedScenario.text,
-                    `Citizen Procedure Roadmap (${translatedLangLabel})`,
-                    "scenario",
-                    translatedScenario.lang,
-                    `citizen_procedure_roadmap_${translatedScenario.lang}.pdf`
-                  )
-                }
-                className="btn-outline mt-4 inline-flex h-[40px] items-center gap-2 rounded-lg px-4 text-xs sm:text-sm font-medium cursor-pointer"
-              >
-                <Download size={14} />
-                <span>{t.downloadTranslatedPdf(translatedLangLabel)}</span>
-              </button>
+              <div className="mt-4 flex flex-wrap items-center gap-3">
+                <ReadAloudButton
+                  text={translatedScenario.text}
+                  language={translatedScenario.lang}
+                  userApiKey={userApiKey}
+                  t={tTts}
+                  onError={onReportError}
+                  variant="primary"
+                />
+                <button
+                  type="button"
+                  disabled={pdfDownloadingKey === "scenario_tr"}
+                  onClick={() =>
+                    onDownloadPdf(
+                      "scenario_tr",
+                      translatedScenario.text,
+                      `Citizen Procedure Roadmap (${translatedLangLabel})`,
+                      "scenario",
+                      translatedScenario.lang,
+                      `citizen_procedure_roadmap_${translatedScenario.lang}.pdf`
+                    )
+                  }
+                  className="btn-outline inline-flex h-[40px] items-center gap-2 rounded-lg px-4 text-xs sm:text-sm font-medium cursor-pointer"
+                >
+                  <Download size={14} aria-hidden="true" />
+                  <span>{t.downloadTranslatedPdf(translatedLangLabel)}</span>
+                </button>
+              </div>
             </div>
           )}
         </div>

@@ -4,16 +4,7 @@
  * into clean, natural spoken sentences and chunks them for fast, reliable TTS playback.
  */
 
-function stripDecorativeSymbols(input: string): string {
-  return (
-    input
-      // Remove non-BMP emojis / pictographs
-      .replace(/[\u{10000}-\u{10FFFF}]/gu, "")
-      // Remove common BMP dingbats/variation selectors
-      .replace(/[\u2600-\u27BF\uFE00-\uFE0F]/g, "")
-      .replace(/[•▪►▸★☆📌📋🛡️⏳🚨⚖️📜📄⚠️💡✅🔗🌐🏛️🪜📁⏱️📚🔍📝📥🏠🛍️💳👤👋🇮🇳⚡🟢🟡🔴🔄🚀❓🚓🤖✨]/g, "")
-  );
-}
+import { stripDecorativeEmoji } from "./text_utils";
 
 /**
  * Converts Markdown legal output into clean plain sentences suitable for voice narration.
@@ -23,7 +14,7 @@ export function prepareTextForSpeech(markdown: string): string {
   const spokenLines: string[] = [];
 
   for (const raw of lines) {
-    let line = stripDecorativeSymbols(raw).trim();
+    let line = stripDecorativeEmoji(raw).trim();
     if (!line) {
       if (spokenLines.length > 0 && spokenLines[spokenLines.length - 1] !== "") {
         spokenLines.push("");
