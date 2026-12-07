@@ -1,8 +1,14 @@
 import React from "react";
-import { describe, expect, it, beforeEach } from "vitest";
+import { describe, expect, it, beforeEach, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import LegalAssistantApp from "@/components/LegalAssistantApp";
+import DocumentWorkspace from "@/components/DocumentWorkspace";
+import ReadAloudButton from "@/components/ReadAloudButton";
+import {
+  extractDisputeHeading,
+  buildSafePdfSlug,
+} from "@/components/SimplifierTab";
 import {
   CITIZEN_SCENARIOS,
   LEGAL_DISCLAIMER_TEXT,
@@ -10,11 +16,15 @@ import {
   SUPPORTED_LANGUAGES,
 } from "@/lib/legal_knowledge";
 import { GEMINI_MODELS } from "@/lib/gemini_engine";
+import { UI_TRANSLATIONS_BASE } from "@/lib/i18n";
 
 describe("LegalAssistantApp UI & Accessibility", () => {
   beforeEach(() => {
     localStorage.clear();
     document.documentElement.lang = "en";
+    vi.restoreAllMocks();
+    vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+    vi.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(() => {});
   });
 
   function renderApp() {
@@ -41,13 +51,11 @@ describe("LegalAssistantApp UI & Accessibility", () => {
     expect(tabs[0]).toHaveAttribute("aria-selected", "true");
     expect(screen.getByRole("tabpanel")).toHaveAttribute("aria-labelledby", tabs[0].id);
 
-    // ArrowRight moves focus & active tab to Statutory Q&A
     tabs[0].focus();
     fireEvent.keyDown(tabs[0], { key: "ArrowRight" });
     expect(tabs[1]).toHaveAttribute("aria-selected", "true");
     expect(screen.getByRole("tabpanel")).toHaveAttribute("aria-labelledby", tabs[1].id);
 
-    // End moves to Legal Notice Draft; Home moves back to Document Simplifier
     fireEvent.keyDown(tabs[1], { key: "End" });
     expect(tabs[3]).toHaveAttribute("aria-selected", "true");
 
@@ -59,7 +67,6 @@ describe("LegalAssistantApp UI & Accessibility", () => {
     const user = userEvent.setup();
     renderApp();
 
-    // API Settings dialog opens and closes on Escape
     const settingsBtn = screen.getByRole("button", { name: /configure api key/i });
     await user.click(settingsBtn);
     expect(settingsBtn).toHaveAttribute("aria-expanded", "true");
@@ -70,16 +77,14 @@ describe("LegalAssistantApp UI & Accessibility", () => {
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 
-    // Switch to Dispute Roadmap tab and verify associated labels
     await user.click(screen.getByRole("tab", { name: /dispute roadmap/i }));
-    expect(screen.getByLabelText(/select scenario/i)).toBeInTheDocument();
+    expect(await screen.findByLabelText(/select scenario/i)).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: /describe custom problem/i }));
     expect(screen.getByLabelText(/describe your legal issue/i)).toBeInTheDocument();
 
-    // Switch to Legal Notice tab and verify all 6 labeled inputs
     await user.click(screen.getByRole("tab", { name: /legal notice draft/i }));
-    expect(screen.getByLabelText(/matter \/ dispute title/i)).toBeInTheDocument();
+    expect(await screen.findByLabelText(/matter \/ dispute title/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/sender \/ complainant/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/disputed claim/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/recipient \/ opposite party/i)).toBeInTheDocument();
@@ -118,5 +123,119 @@ describe("LegalAssistantApp UI & Accessibility", () => {
       expect(document.documentElement.lang).toBe("ur");
       expect(screen.getByRole("main")).toHaveAttribute("dir", "rtl");
     });
+  });
+
+  it("handles unrelated document warning and Load Anyway in DocumentWorkspace", async () => {
+    const user = userEvent.setup();
+    const onActivated = vi.fn();
+
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          fileName: "recipe.txt",
+          fileCount: 1,
+          text: "Mix flour and bake for thirty minutes.",
+          pages: 1,
+          wordCount: 7,
+          type: "txt",
+          validation: {
+            status: "unrelated",
+            isValidLegal: false,
+            wordCount: 7,
+            matchedTerms: [],
+            title: "Uploaded Document Is Not Related to Legal Notices or Disputes",
+            message: "Does not appear to be legal.",
+          },
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      )
+    );
+
+    render(
+      <DocumentWorkspace
+        activeDocTitle=""
+        activeDocUnrelated={false}
+        wordCount={0}
+        userApiKey=""
+        selectedModel="gemini-3.5-flash-lite"
+        t={UI_TRANSLATIONS_BASE.en.workspace}
+        tErrors={UI_TRANSLATIONS_BASE.en.errors}
+        onOpenSettings={vi.fn()}
+        onDocumentActivated={onActivated}
+      />
+    );
+
+    const fileInput = screen.getByLabelText(UI_TRANSLATIONS_BASE.en.workspace.chooseFileBtn);
+    await user.upload(fileInput, new File(["recipe"], "recipe.txt", { type: "text/plain" }));
+
+    expect(
+      await screen.findByText(/Uploaded Document Is Not Related/i)
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /load anyway/i }));
+    expect(onActivated).toHaveBeenCalledWith(
+      "recipe.txt",
+      "Mix flour and bake for thirty minutes.",
+      true
+    );
+  });
+
+  it("extracts dispute headings and safe PDF slugs cleanly", () => {
+    const md = [
+      "| Detail | What Your Document Says |",
+      "| :--- | :--- |",
+      "| **Dispute Reason / Main Subject** | Refund of ₹64,000 Security Deposit |",
+    ].join("\n");
+    const heading = extractDisputeHeading(md);
+    expect(heading).toBe("Refund of ₹64,000 Security Deposit");
+    expect(buildSafePdfSlug(heading, "hi")).toBe(
+      "refund_of_64_000_security_deposit_hi.pdf"
+    );
+  });
+
+  it("falls back to browser SpeechSynthesis when /api/tts fails in ReadAloudButton", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(JSON.stringify({ error: "No key", requiresApiKey: true }), {
+        status: 401,
+      })
+    );
+
+    const speakMock = vi.fn();
+    const cancelMock = vi.fn();
+    Object.defineProperty(window, "speechSynthesis", {
+      configurable: true,
+      value: {
+        getVoices: () => [{ lang: "en-IN", name: "English India" }],
+        speak: speakMock,
+        cancel: cancelMock,
+        pause: vi.fn(),
+        resume: vi.fn(),
+      },
+    });
+    // Minimal SpeechSynthesisUtterance constructor for jsdom
+    (globalThis as unknown as { SpeechSynthesisUtterance: unknown }).SpeechSynthesisUtterance =
+      class MockUtterance {
+        text: string;
+        lang = "";
+        rate = 1;
+        pitch = 1;
+        constructor(text: string) {
+          this.text = text;
+        }
+      };
+
+    render(
+      <ReadAloudButton
+        text="Your security deposit must be refunded within 15 days."
+        language="en"
+        userApiKey=""
+        t={UI_TRANSLATIONS_BASE.en.tts}
+      />
+    );
+
+    await user.click(screen.getByRole("button", { name: /read aloud/i }));
+    await waitFor(() => expect(speakMock).toHaveBeenCalledTimes(1));
+    expect(screen.getByRole("button", { name: /stop/i })).toBeInTheDocument();
   });
 });

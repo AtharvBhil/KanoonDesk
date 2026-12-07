@@ -2,7 +2,10 @@ import fs from "fs";
 import path from "path";
 import { NextRequest, NextResponse } from "next/server";
 import { resolveApiKey } from "@/lib/gemini_engine";
+import { checkRateLimit, rateLimitExceededResponse } from "@/lib/rate_limit";
 import {
+  assertJsonContentType,
+  assertLocalConfigWriteAllowed,
   assertSameOriginRequest,
   errorResponseFromException,
   parseJsonBody,
@@ -19,7 +22,17 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   try {
+    const rl = checkRateLimit(req, {
+      namespace: "config",
+      maxRequests: 20,
+      windowMs: 60_000,
+    });
+    if (!rl.allowed) return rateLimitExceededResponse(rl);
+
     assertSameOriginRequest(req);
+    assertLocalConfigWriteAllowed(req);
+    assertJsonContentType(req);
+
     const body = await parseJsonBody(req, 16 * 1024);
     const apiKey = validateOptionalApiKey(body.apiKey);
 
@@ -56,7 +69,16 @@ export async function POST(req: NextRequest) {
 
 export async function DELETE(req: NextRequest) {
   try {
+    const rl = checkRateLimit(req, {
+      namespace: "config",
+      maxRequests: 20,
+      windowMs: 60_000,
+    });
+    if (!rl.allowed) return rateLimitExceededResponse(rl);
+
     assertSameOriginRequest(req);
+    assertLocalConfigWriteAllowed(req);
+
     if (fs.existsSync(ENV_LOCAL_PATH)) {
       const existing = fs.readFileSync(ENV_LOCAL_PATH, "utf-8");
       const filtered = existing

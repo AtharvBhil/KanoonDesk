@@ -5,19 +5,29 @@ import {
   GEMINI_MODELS,
 } from "@/lib/gemini_engine";
 import { SUPPORTED_LANGUAGES } from "@/lib/legal_knowledge";
+import { checkRateLimit, rateLimitExceededResponse } from "@/lib/rate_limit";
 import {
+  assertJsonContentType,
   errorResponseFromException,
+  extractOptionalApiKey,
   parseJsonBody,
   resolveAllowedModel,
   sanitizeBoundedString,
   validateLanguage,
-  validateOptionalApiKey,
 } from "@/lib/request_validation";
 
 const ALLOWED_MODEL_IDS = GEMINI_MODELS.map((m) => m.id);
 
 export async function POST(req: NextRequest) {
   try {
+    const rl = checkRateLimit(req, {
+      namespace: "translate",
+      maxRequests: 40,
+      windowMs: 60_000,
+    });
+    if (!rl.allowed) return rateLimitExceededResponse(rl);
+
+    assertJsonContentType(req);
     const body = await parseJsonBody(req, 512 * 1024);
     const text = sanitizeBoundedString(body.text, {
       field: "text",
@@ -31,7 +41,7 @@ export async function POST(req: NextRequest) {
       SUPPORTED_LANGUAGES,
       "en"
     );
-    const apiKey = validateOptionalApiKey(body.apiKey);
+    const apiKey = extractOptionalApiKey(req, body.apiKey);
     const modelName = resolveAllowedModel(
       body.modelName,
       ALLOWED_MODEL_IDS,

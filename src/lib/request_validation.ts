@@ -182,6 +182,47 @@ export function validateLanguage(
   return code;
 }
 
+export function extractOptionalApiKey(
+  req: NextRequest,
+  bodyApiKey: unknown
+): string | null {
+  const headerKey = req.headers.get("x-gemini-api-key");
+  return validateOptionalApiKey(bodyApiKey ?? headerKey ?? null);
+}
+
+/**
+ * Ensures JSON endpoints reject non-JSON form submissions when Content-Type is declared.
+ */
+export function assertJsonContentType(req: NextRequest): void {
+  const ct = req.headers.get("content-type");
+  if (ct && !ct.toLowerCase().includes("application/json")) {
+    throw new RequestValidationError(
+      "Content-Type must be application/json.",
+      415
+    );
+  }
+}
+
+/**
+ * Restricts runtime .env.local persistence to local development / localhost hosts.
+ */
+export function assertLocalConfigWriteAllowed(req: NextRequest): void {
+  if (
+    process.env.NODE_ENV === "production" &&
+    process.env.ALLOW_RUNTIME_ENV_WRITE !== "true"
+  ) {
+    const host = (req.headers.get("host") || "").split(":")[0].toLowerCase();
+    const isLocalHost =
+      host === "localhost" || host === "127.0.0.1" || host === "[::1]";
+    if (!isLocalHost) {
+      throw new RequestValidationError(
+        "Server .env.local persistence is disabled for non-local production hosts.",
+        403
+      );
+    }
+  }
+}
+
 /**
  * Blocks cross-site browser requests for sensitive config mutations.
  */

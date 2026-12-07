@@ -4,18 +4,28 @@ import {
   DEFAULT_MODEL,
   GEMINI_MODELS,
 } from "@/lib/gemini_engine";
+import { checkRateLimit, rateLimitExceededResponse } from "@/lib/rate_limit";
 import {
+  assertJsonContentType,
   errorResponseFromException,
+  extractOptionalApiKey,
   parseJsonBody,
   resolveAllowedModel,
   sanitizeBoundedString,
-  validateOptionalApiKey,
 } from "@/lib/request_validation";
 
 const ALLOWED_MODEL_IDS = GEMINI_MODELS.map((m) => m.id);
 
 export async function POST(req: NextRequest) {
   try {
+    const rl = checkRateLimit(req, {
+      namespace: "notice",
+      maxRequests: 30,
+      windowMs: 60_000,
+    });
+    if (!rl.allowed) return rateLimitExceededResponse(rl);
+
+    assertJsonContentType(req);
     const body = await parseJsonBody(req, 128 * 1024);
     const scenarioTitle = sanitizeBoundedString(body.scenarioTitle, {
       field: "scenarioTitle",
@@ -52,7 +62,7 @@ export async function POST(req: NextRequest) {
       required: true,
       emptyMessage: "Specific demands cannot be empty.",
     });
-    const apiKey = validateOptionalApiKey(body.apiKey);
+    const apiKey = extractOptionalApiKey(req, body.apiKey);
     const modelName = resolveAllowedModel(
       body.modelName,
       ALLOWED_MODEL_IDS,

@@ -185,7 +185,7 @@ export default function SimplifierTab({
 
   useEffect(() => {
     if (translatedSimplification) {
-      translatedSectionRef.current?.scrollIntoView({
+      translatedSectionRef.current?.scrollIntoView?.({
         behavior: "smooth",
         block: "start",
       });

@@ -22,6 +22,23 @@ describe("i18n and statutory legal knowledge", () => {
       expect(strings.simplifier.simplifyBtn).toBeTruthy();
       expect(strings.qna.starterQuestions.length).toBe(4);
       expect(strings.footer.disclaimer).toBeTruthy();
+      expect(strings.workspace.extractedFromPdf(120, 2, "doc.pdf")).toContain("doc.pdf");
+      expect(strings.workspace.loadedFromTxt(40, "doc.txt")).toContain("doc.txt");
+      expect(strings.workspace.loadedFromImage(50, "p1.jpg")).toContain("p1.jpg");
+      expect(strings.workspace.loadedFromMultipleImages(90, 3)).toBeTruthy();
+      expect(strings.workspace.uploadPagesBtn(2)).toBeTruthy();
+      expect(strings.workspace.pagesCapturedLabel(2)).toBeTruthy();
+      expect(strings.simplifier.unrelatedBanner("note.txt")).toContain("note.txt");
+      expect(strings.simplifier.translatedTitle("Hindi")).toContain("Hindi");
+      expect(strings.simplifier.downloadTranslatedPdf("Hindi")).toContain("Hindi");
+      expect(strings.qna.translationLabel("Hindi")).toContain("Hindi");
+      expect(strings.qna.initialGreetingWithDoc("lease.pdf", "Disclaimer")).toContain("lease.pdf");
+      expect(strings.qna.initialGreetingNoDoc("Disclaimer")).toContain("Disclaimer");
+      expect(strings.scenario.translatedTitle("Hindi")).toContain("Hindi");
+      expect(strings.scenario.downloadTranslatedPdf("Hindi")).toContain("Hindi");
+      expect(strings.notice.translatedTitle("Hindi")).toContain("Hindi");
+      expect(strings.notice.downloadTranslatedPdf("Hindi")).toContain("Hindi");
+      expect(strings.tts.playingStatus(1, 3, "Hindi")).toContain("Hindi");
     }
     expect(isValidAppLanguage("zz")).toBe(false);
   });

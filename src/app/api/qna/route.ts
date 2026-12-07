@@ -4,19 +4,29 @@ import {
   DEFAULT_MODEL,
   GEMINI_MODELS,
 } from "@/lib/gemini_engine";
+import { checkRateLimit, rateLimitExceededResponse } from "@/lib/rate_limit";
 import {
+  assertJsonContentType,
   errorResponseFromException,
+  extractOptionalApiKey,
   parseJsonBody,
   resolveAllowedModel,
   sanitizeBoundedString,
   validateChatHistory,
-  validateOptionalApiKey,
 } from "@/lib/request_validation";
 
 const ALLOWED_MODEL_IDS = GEMINI_MODELS.map((m) => m.id);
 
 export async function POST(req: NextRequest) {
   try {
+    const rl = checkRateLimit(req, {
+      namespace: "qna",
+      maxRequests: 40,
+      windowMs: 60_000,
+    });
+    if (!rl.allowed) return rateLimitExceededResponse(rl);
+
+    assertJsonContentType(req);
     const body = await parseJsonBody(req, 512 * 1024);
     const userQuery = sanitizeBoundedString(body.userQuery, {
       field: "userQuery",
@@ -32,7 +42,7 @@ export async function POST(req: NextRequest) {
       neutralizeDelimiters: true,
     });
     const chatHistory = validateChatHistory(body.chatHistory);
-    const apiKey = validateOptionalApiKey(body.apiKey);
+    const apiKey = extractOptionalApiKey(req, body.apiKey);
     const modelName = resolveAllowedModel(
       body.modelName,
       ALLOWED_MODEL_IDS,

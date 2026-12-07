@@ -171,9 +171,9 @@ export default function Navbar({
                 className="absolute right-0 z-50 mt-2 w-[340px] sm:w-[390px] rounded-xl border border-[#E5E3DC] bg-white p-5 shadow-[0_20px_48px_-12px_rgba(15,23,42,0.16)]"
               >
                 <div className="flex items-center justify-between">
-                  <h4 className="font-serif-display text-lg font-semibold text-[#141923]">
+                  <h2 className="font-serif-display text-lg font-semibold text-[#141923]">
                     {t.apiConfigTitle}
-                  </h4>
+                  </h2>
                   <span
                     className={`rounded-full border px-2.5 py-0.5 font-mono-label text-[0.68rem] uppercase ${
                       isApiReady

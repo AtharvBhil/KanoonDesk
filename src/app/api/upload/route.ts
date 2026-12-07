@@ -7,6 +7,8 @@ import {
   GEMINI_MODELS,
 } from "@/lib/gemini_engine";
 import { validateLegalDocument } from "@/lib/document_validator";
+import { verifyFileMagicBytes } from "@/lib/file_signatures";
+import { checkRateLimit, rateLimitExceededResponse } from "@/lib/rate_limit";
 import {
   errorResponseFromException,
   RequestValidationError,
@@ -29,11 +31,21 @@ const ALLOWED_MODEL_IDS = GEMINI_MODELS.map((m) => m.id);
 
 function sanitizeUploadedFileName(rawName: string): string {
   const base = path.basename(rawName || "uploaded_document");
-  return base.replace(/[\x00-\x1f\x7f<>:"/\\|?*]/g, "_").slice(0, 140) || "uploaded_document";
+  return (
+    base.replace(/[\x00-\x1f\x7f<>:"/\\|?*]/g, "_").slice(0, 140) ||
+    "uploaded_document"
+  );
 }
 
 export async function POST(req: NextRequest) {
   try {
+    const rl = checkRateLimit(req, {
+      namespace: "upload",
+      maxRequests: 25,
+      windowMs: 60_000,
+    });
+    if (!rl.allowed) return rateLimitExceededResponse(rl);
+
     const formData = await req.formData();
     const multiFiles = formData.getAll("files");
     const singleFile = formData.get("file");
@@ -55,7 +67,11 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const apiKey = validateOptionalApiKey(formData.get("apiKey")?.toString() ?? null);
+    const apiKey = validateOptionalApiKey(
+      formData.get("apiKey")?.toString() ??
+        req.headers.get("x-gemini-api-key") ??
+        null
+    );
     const modelName = resolveAllowedModel(
       formData.get("modelName")?.toString(),
       ALLOWED_MODEL_IDS,
@@ -83,7 +99,7 @@ export async function POST(req: NextRequest) {
       | { kind: "text"; text: string; pages: number; isPdf: boolean }
       | { kind: "image"; buffer: Buffer; mimeType: string; fileName: string };
 
-    // Read and extract PDF/text files concurrently for faster multi-file processing
+    // Read and extract PDF/text files concurrently after verifying magic-byte signatures
     const processed = await Promise.all<ProcessedEntry>(
       files.map(async (file) => {
         const fileName = sanitizeUploadedFileName(file.name);
@@ -108,6 +124,14 @@ export async function POST(req: NextRequest) {
         }
 
         const buffer = Buffer.from(await file.arrayBuffer());
+        const fileKind = isPdf ? "pdf" : isImage ? "image" : "txt";
+        if (!verifyFileMagicBytes(buffer, fileKind)) {
+          throw new RequestValidationError(
+            `File "${fileName}" failed content signature verification for ${fileKind.toUpperCase()}.`,
+            415
+          );
+        }
+
         if (isPdf) {
           const extracted = await extractTextFromPdf(buffer);
           return {
@@ -134,7 +158,8 @@ export async function POST(req: NextRequest) {
       })
     );
 
-    const imageBatch: { buffer: Buffer; mimeType: string; fileName: string }[] = [];
+    const imageBatch: { buffer: Buffer; mimeType: string; fileName: string }[] =
+      [];
     const textChunks: string[] = [];
     let totalPages = 0;
     let hasPdf = false;
@@ -171,7 +196,9 @@ export async function POST(req: NextRequest) {
     }
 
     const combinedText = textChunks.join("\n\n");
-    const firstSafeName = sanitizeUploadedFileName(files[0].name || "captured_document.jpg");
+    const firstSafeName = sanitizeUploadedFileName(
+      files[0].name || "captured_document.jpg"
+    );
     const displayName =
       files.length === 1
         ? firstSafeName
@@ -197,10 +224,7 @@ export async function POST(req: NextRequest) {
     });
   } catch (err) {
     if (err instanceof RequestValidationError) {
-      return NextResponse.json(
-        { error: err.message },
-        { status: err.status }
-      );
+      return NextResponse.json({ error: err.message }, { status: err.status });
     }
     return errorResponseFromException(err);
   }

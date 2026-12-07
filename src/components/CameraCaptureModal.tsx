@@ -28,6 +28,8 @@ export default function CameraCaptureModal({
   const streamRef = useRef<MediaStream | null>(null);
   const fallbackInputRef = useRef<HTMLInputElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
 
   const [cameraError, setCameraError] = useState(false);
   const [capturedPages, setCapturedPages] = useState<CapturedPage[]>([]);
@@ -84,10 +86,30 @@ export default function CameraCaptureModal({
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         onClose();
+        return;
+      }
+      if (e.key === "Tab" && dialogRef.current) {
+        const focusables = dialogRef.current.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        );
+        if (focusables.length === 0) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
       }
     };
 
     if (open) {
+      previousFocusRef.current =
+        document.activeElement instanceof HTMLElement
+          ? document.activeElement
+          : null;
       void initCamera();
       document.addEventListener("keydown", handleKeyDown);
       closeButtonRef.current?.focus();
@@ -104,6 +126,10 @@ export default function CameraCaptureModal({
       active = false;
       document.removeEventListener("keydown", handleKeyDown);
       stopStream();
+      if (open && previousFocusRef.current) {
+        previousFocusRef.current.focus();
+        previousFocusRef.current = null;
+      }
     };
   }, [open, onClose, stopStream, clearPages]);
 
@@ -167,15 +193,18 @@ export default function CameraCaptureModal({
       aria-labelledby="camera-modal-title"
       className="fixed inset-0 z-50 flex items-center justify-center bg-[#141923]/60 p-4 backdrop-blur-sm"
     >
-      <div className="w-full max-w-2xl overflow-hidden rounded-2xl border border-[#E5E3DC] bg-white shadow-2xl">
+      <div
+        ref={dialogRef}
+        className="w-full max-w-2xl overflow-hidden rounded-2xl border border-[#E5E3DC] bg-white shadow-2xl"
+      >
         <div className="flex items-center justify-between border-b border-[#EAE8E1] px-5 py-4">
           <div>
-            <h4
+            <h2
               id="camera-modal-title"
               className="font-serif-display text-xl font-semibold text-[#141923]"
             >
               {t.cameraModalTitle}
-            </h4>
+            </h2>
             <p className="mt-0.5 text-xs text-[#525A65]">{t.cameraSubtitle}</p>
           </div>
           <button

@@ -11,6 +11,7 @@ import {
   LEGAL_DISCLAIMER_TEXT,
   SUPPORTED_LANGUAGES,
 } from "./legal_knowledge";
+import { buildCacheKey, TtlLruCache } from "./response_cache";
 import { redactSecrets } from "./text_utils";
 
 export const DEFAULT_MODEL = "gemini-3.5-flash-lite";
@@ -77,6 +78,20 @@ export interface ChatMessage {
 }
 
 const AI_CLIENT_CACHE = new Map<string, GoogleGenAI>();
+const TEXT_RESPONSE_CACHE = new TtlLruCache<string>(100, 15 * 60 * 1000);
+const TTS_AUDIO_CACHE = new TtlLruCache<{ buffer: Buffer; mimeType: string }>(
+  80,
+  20 * 60 * 1000
+);
+
+/**
+ * Clears in-memory Gemini client and response caches (useful in tests).
+ */
+export function clearGeminiCaches(): void {
+  AI_CLIENT_CACHE.clear();
+  TEXT_RESPONSE_CACHE.clear();
+  TTS_AUDIO_CACHE.clear();
+}
 
 function getGenAiClient(apiKey: string): GoogleGenAI {
   const existing = AI_CLIENT_CACHE.get(apiKey);
@@ -469,7 +484,17 @@ export async function simplifyLegalDocument(
   apiKey?: string | null,
   modelName: string = DEFAULT_MODEL
 ) {
-  const prompt = `Analyze and explain the following uploaded document strictly using ONLY the facts inside it. Do not add any external facts or assumptions.\n\n=== UPLOADED DOCUMENT TEXT START ===\n${documentText.slice(0, 25000)}\n=== UPLOADED DOCUMENT TEXT END ===`;
+  const normalizedDoc = documentText.slice(0, 25000);
+  const key = resolveApiKey(apiKey);
+  const cacheKey = buildCacheKey("simplify", modelName, normalizedDoc);
+  if (key) {
+    const cached = TEXT_RESPONSE_CACHE.get(cacheKey);
+    if (cached) {
+      return { success: true, requiresApiKey: false, text: cached, error: null };
+    }
+  }
+
+  const prompt = `Analyze and explain the following uploaded document strictly using ONLY the facts inside it. Do not add any external facts or assumptions.\n\n=== UPLOADED DOCUMENT TEXT START ===\n${normalizedDoc}\n=== UPLOADED DOCUMENT TEXT END ===`;
   const { text, error, requiresApiKey } = await callGeminiApi(
     prompt,
     SIMPLIFIER_SYSTEM_PROMPT,
@@ -487,6 +512,7 @@ export async function simplifyLegalDocument(
     };
   }
 
+  TEXT_RESPONSE_CACHE.set(cacheKey, text);
   return {
     success: true,
     requiresApiKey: false,
@@ -585,6 +611,15 @@ export async function findScenarioProcedure(
   apiKey?: string | null,
   modelName: string = DEFAULT_MODEL
 ) {
+  const key = resolveApiKey(apiKey);
+  const cacheKey = buildCacheKey("scenario", modelName, problemDescription.trim());
+  if (key) {
+    const cached = TEXT_RESPONSE_CACHE.get(cacheKey);
+    if (cached) {
+      return { success: true, requiresApiKey: false, text: cached, error: null };
+    }
+  }
+
   const prompt = `CITIZEN LEGAL DILEMMA:\n${problemDescription}\n\nPlease provide a comprehensive, 5-part statutory procedure roadmap for this citizen scenario.`;
   const { text, error, requiresApiKey } = await callGeminiApi(
     prompt,
@@ -603,6 +638,7 @@ export async function findScenarioProcedure(
     };
   }
 
+  TEXT_RESPONSE_CACHE.set(cacheKey, text);
   return {
     success: true,
     requiresApiKey: false,
@@ -708,11 +744,26 @@ export async function translateLegalText(
     };
   }
 
+  const normalizedText = text.slice(0, 25000);
+  const key = resolveApiKey(apiKey);
+  const cacheKey = buildCacheKey("translate", modelName, targetLanguage, normalizedText);
+  if (key) {
+    const cached = TEXT_RESPONSE_CACHE.get(cacheKey);
+    if (cached) {
+      return {
+        success: true,
+        requiresApiKey: false,
+        translated_text: cached,
+        error: null,
+      };
+    }
+  }
+
   const prompt = `Translate the ENTIRE following legal text completely into **${langName}**.
 Do not stop early or truncate any section. Follow ALL instructions in your system prompt precisely.
 
 === TEXT TO TRANSLATE ===
-${text.slice(0, 25000)}
+${normalizedText}
 === END TEXT ===
 
 Provide the complete, unabridged translated text in ${langName}, preserving all markdown formatting and all sections through the final disclaimer.`;
@@ -735,6 +786,7 @@ Provide the complete, unabridged translated text in ${langName}, preserving all 
     };
   }
 
+  TEXT_RESPONSE_CACHE.set(cacheKey, respText);
   return {
     success: true,
     requiresApiKey: false,
@@ -827,6 +879,16 @@ export async function generateSpeechAudio(
     };
   }
 
+  const ttsCacheKey = buildCacheKey("tts", language, cleanedText);
+  const cachedAudio = TTS_AUDIO_CACHE.get(ttsCacheKey);
+  if (cachedAudio) {
+    return {
+      audioBuffer: cachedAudio.buffer,
+      mimeType: cachedAudio.mimeType,
+      error: null,
+    };
+  }
+
   // Keep prompt purely as clean text (Gemini TTS models read input verbatim at normal speed).
   // Passing languageCode (e.g. "en-IN") gives English speech an authentic Indian accent & intonation.
   const ai = getGenAiClient(key);
@@ -876,6 +938,7 @@ export async function generateSpeechAudio(
           Buffer.from(base64Audio, "base64"),
           rawMime
         );
+        TTS_AUDIO_CACHE.set(ttsCacheKey, normalized);
         return {
           audioBuffer: normalized.buffer,
           mimeType: normalized.mimeType,

@@ -10,10 +10,14 @@ import {
   AlertTriangle,
   XCircle,
 } from "lucide-react";
+import dynamic from "next/dynamic";
 import type { DocumentValidationResult } from "@/lib/document_validator";
 import type { UIStrings } from "@/lib/i18n";
-import CameraCaptureModal from "./CameraCaptureModal";
 import ApiErrorBanner from "./ApiErrorBanner";
+
+const CameraCaptureModal = dynamic(() => import("./CameraCaptureModal"), {
+  ssr: false,
+});
 
 interface DocumentWorkspaceProps {
   activeDocTitle: string;

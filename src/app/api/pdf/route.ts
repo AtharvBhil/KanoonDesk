@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { generatePdf } from "@/lib/pdf_generator";
 import { SUPPORTED_LANGUAGES } from "@/lib/legal_knowledge";
+import { checkRateLimit, rateLimitExceededResponse } from "@/lib/rate_limit";
 import {
+  assertJsonContentType,
   errorResponseFromException,
   parseJsonBody,
   RequestValidationError,
@@ -14,6 +16,14 @@ type PdfDocType = (typeof ALLOWED_DOC_TYPES)[number];
 
 export async function POST(req: NextRequest) {
   try {
+    const rl = checkRateLimit(req, {
+      namespace: "pdf",
+      maxRequests: 30,
+      windowMs: 60_000,
+    });
+    if (!rl.allowed) return rateLimitExceededResponse(rl);
+
+    assertJsonContentType(req);
     const body = await parseJsonBody(req, 512 * 1024);
     const content = sanitizeBoundedString(body.content, {
       field: "content",
@@ -21,19 +31,17 @@ export async function POST(req: NextRequest) {
       required: true,
       emptyMessage: "PDF content cannot be empty.",
     });
-    const title = sanitizeBoundedString(body.title ?? "Legal Document", {
-      field: "title",
-      maxLength: 200,
-      required: false,
-    }) || "Legal Document";
+    const title =
+      sanitizeBoundedString(body.title ?? "Legal Document", {
+        field: "title",
+        maxLength: 200,
+        required: false,
+      }) || "Legal Document";
 
     const rawDocType =
       typeof body.docType === "string" ? body.docType : "summary";
     if (!(ALLOWED_DOC_TYPES as readonly string[]).includes(rawDocType)) {
-      throw new RequestValidationError(
-        `Invalid docType: ${rawDocType}`,
-        400
-      );
+      throw new RequestValidationError(`Invalid docType: ${rawDocType}`, 400);
     }
     const docType = rawDocType as PdfDocType;
 

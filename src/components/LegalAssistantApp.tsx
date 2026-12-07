@@ -1,24 +1,24 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import { ShieldCheck } from "lucide-react";
 import Navbar from "./Navbar";
 import OnboardingGuide from "./OnboardingGuide";
 import DocumentWorkspace from "./DocumentWorkspace";
 import SimplifierTab from "./SimplifierTab";
-import QnaTab from "./QnaTab";
-import ScenarioTab from "./ScenarioTab";
-import NoticeTab from "./NoticeTab";
+import ErrorBoundary from "./ErrorBoundary";
+import { getNoticeDefaults } from "@/lib/notice_defaults";
+
+const QnaTab = dynamic(() => import("./QnaTab"));
+const ScenarioTab = dynamic(() => import("./ScenarioTab"));
+const NoticeTab = dynamic(() => import("./NoticeTab"));
 import {
   LEGAL_JARGON_DICT,
   type CitizenScenario,
   type JargonEntry,
 } from "@/lib/legal_knowledge";
-import {
-  DEFAULT_MODEL,
-  type ChatMessage,
-  type GeminiModelInfo,
-} from "@/lib/gemini_engine";
+import type { ChatMessage, GeminiModelInfo } from "@/lib/gemini_engine";
 import {
   UI_TRANSLATIONS_BASE,
   getSyncUiTranslations,
@@ -46,58 +46,6 @@ interface ApiErrorState {
 
 const REQUEST_TIMEOUT_MS = 180_000;
 
-function getNoticeDefaults(scenarioId: string) {
-  if (scenarioId === "consumer_defective_goods") {
-    return {
-      matter: "Deficiency in Service & Defective Product Replacement / Refund",
-      amount: "₹45,000",
-      facts:
-        "Purchased electronic item via Order ID #88492. Item was defective on delivery and service center failed to repair. Seller and e-commerce platform rejected return request.",
-      demands:
-        "1. Full refund of ₹45,000 invoice value.\n2. Replacement of defective unit.\n3. Compensation of ₹15,000 for unfair trade practice.",
-    };
-  }
-  if (scenarioId === "cheque_bounce") {
-    return {
-      matter:
-        "Statutory Demand Notice under Section 138 of Negotiable Instruments Act",
-      amount: "₹1,50,000",
-      facts:
-        "Cheque No. 492019 dated 10th Oct drawn on HDFC Bank was returned dishonoured with bank memo 'Funds Insufficient' on 15th Oct.",
-      demands:
-        "1. Immediate payment of cheque amount ₹1,50,000 within 15 days.\n2. Notice that failure to pay will result in criminal prosecution under Section 138 NI Act.",
-    };
-  }
-  if (scenarioId === "builder_rera_delay") {
-    return {
-      matter: "Delay in Possession & Interest Claim under Section 18 RERA 2016",
-      amount: "₹40,00,000",
-      facts:
-        "Booked flat under Agreement for Sale with promised handover date 31st Dec 2024. Possession has been delayed by over 18 months without RERA delay interest.",
-      demands:
-        "1. Immediate handover of flat with Occupation Certificate or full refund with statutory RERA interest.\n2. Compensation for mental agony and rental expenses.",
-    };
-  }
-  if (scenarioId === "cyber_financial_fraud") {
-    return {
-      matter: "Unauthorized Electronic Debit & RBI Zero-Liability Dispute",
-      amount: "₹50,000",
-      facts:
-        "Unauthorized UPI/net-banking debit occurred due to third-party phishing. Reported immediately to National Cyber Helpline 1930 and Home Bank Branch within 3 working days.",
-      demands:
-        "1. Reversal/shadow credit of ₹50,000 under RBI Zero Liability Circular.\n2. Preservation of recipient bank trail and CCTV/IP logs.",
-    };
-  }
-  return {
-    matter: "Refund of Withheld Security Deposit & Breach of Lease",
-    amount: "₹64,000",
-    facts:
-      "Tenant vacated Flat 304, Palm Grove Residences peacefully on 30th Sept after giving due notice. Premises was handed over in good condition. Landlord unlawfully withheld the security deposit citing normal wear-and-tear.",
-    demands:
-      "1. Immediate refund of ₹64,000 security deposit.\n2. Interest at 18% p.a. from date of vacating.\n3. ₹10,000 towards mental harassment and legal costs.",
-  };
-}
-
 function makeInitialGreeting(
   strings: UIStrings,
   docTitle: string
@@ -123,7 +71,7 @@ export default function LegalAssistantApp({
   const [t, setT] = useState<UIStrings>(UI_TRANSLATIONS_BASE.en);
 
   const [selectedModel, setSelectedModel] = useState(
-    models[0]?.id ?? DEFAULT_MODEL
+    models[0]?.id ?? "gemini-3.5-flash-lite"
   );
   const [userApiKey, setUserApiKey] = useState("");
   const [serverKeySaved, setServerKeySaved] = useState(hasServerKey);
@@ -362,35 +310,40 @@ export default function LegalAssistantApp({
     setDemandsInput(defs.demands);
   };
 
-  const downloadPdf = async (
-    key: string,
-    content: string,
-    title: string,
-    docType: "summary" | "notice" | "scenario" | "chat",
-    language: string,
-    fileName: string
-  ) => {
-    setPdfDownloadingKey(key);
-    try {
-      const res = await fetch("/api/pdf", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ content, title, docType, language, fileName }),
-      });
-      if (!res.ok) throw new Error("PDF generation failed");
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = fileName;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
-    } finally {
-      setPdfDownloadingKey(null);
-    }
-  };
+  const handleOpenSettings = useCallback(() => setSettingsOpen(true), []);
+
+  const downloadPdf = useCallback(
+    async (
+      key: string,
+      content: string,
+      title: string,
+      docType: "summary" | "notice" | "scenario" | "chat",
+      language: string,
+      fileName: string
+    ) => {
+      setPdfDownloadingKey(key);
+      try {
+        const res = await fetch("/api/pdf", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ content, title, docType, language, fileName }),
+        });
+        if (!res.ok) throw new Error("PDF generation failed");
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = fileName;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+      } finally {
+        setPdfDownloadingKey(null);
+      }
+    },
+    []
+  );
 
   /**
    * Shared API POST runner with timeout, consistent error reporting, and loading flags.
@@ -839,16 +792,17 @@ export default function LegalAssistantApp({
             selectedModel={selectedModel}
             t={t.workspace}
             tErrors={t.errors}
-            onOpenSettings={() => setSettingsOpen(true)}
+            onOpenSettings={handleOpenSettings}
             onDocumentActivated={handleDocumentActivated}
           />
         )}
 
-        <div
-          role="tabpanel"
-          id={`panel-${activeTab}`}
-          aria-labelledby={`tab-${activeTab}`}
-        >
+        <ErrorBoundary>
+          <div
+            role="tabpanel"
+            id={`panel-${activeTab}`}
+            aria-labelledby={`tab-${activeTab}`}
+          >
           {activeTab === "simplifier" && (
             <SimplifierTab
               activeDocTitle={activeDocTitle}
@@ -868,7 +822,7 @@ export default function LegalAssistantApp({
               apiError={simplifyError}
               onDismissError={() => setSimplifyError(null)}
               onReportError={(err) => setSimplifyError(err)}
-              onOpenSettings={() => setSettingsOpen(true)}
+              onOpenSettings={handleOpenSettings}
               onSimplify={handleSimplify}
               onTranslate={handleTranslateSummary}
               onDownloadPdf={downloadPdf}
@@ -893,7 +847,7 @@ export default function LegalAssistantApp({
               apiError={qnaError}
               onDismissError={() => setQnaError(null)}
               onReportError={(err) => setQnaError(err)}
-              onOpenSettings={() => setSettingsOpen(true)}
+              onOpenSettings={handleOpenSettings}
               onSendQuery={sendLegalQuery}
               onTranslateLatest={handleTranslateLatestChat}
               onDownloadPdf={downloadPdf}
@@ -924,7 +878,7 @@ export default function LegalAssistantApp({
               apiError={scenarioError}
               onDismissError={() => setScenarioError(null)}
               onReportError={(err) => setScenarioError(err)}
-              onOpenSettings={() => setSettingsOpen(true)}
+              onOpenSettings={handleOpenSettings}
               onRunScenario={handleRunScenario}
               onTranslate={handleTranslateScenario}
               onDownloadPdf={downloadPdf}
@@ -959,13 +913,14 @@ export default function LegalAssistantApp({
               apiError={noticeError}
               onDismissError={() => setNoticeError(null)}
               onReportError={(err) => setNoticeError(err)}
-              onOpenSettings={() => setSettingsOpen(true)}
+              onOpenSettings={handleOpenSettings}
               onGenerateNotice={handleGenerateNotice}
               onTranslate={handleTranslateNotice}
               onDownloadPdf={downloadPdf}
             />
           )}
-        </div>
+          </div>
+        </ErrorBoundary>
 
         <footer className="mt-12 border-t border-[#E5E3DC] pt-6 text-center text-xs text-[#525A65]">
           <div className="font-medium text-[#374151]">{t.footer.tagline}</div>
