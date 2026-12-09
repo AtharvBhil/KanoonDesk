@@ -8,6 +8,10 @@ import LanguageTranslateBar from "./LanguageTranslateBar";
 import ReadAloudButton from "./ReadAloudButton";
 import type { ChatMessage } from "@/lib/gemini_engine";
 import type { AppLanguage, UIStrings } from "@/lib/i18n";
+import {
+  EN_LOCALIZED_EXTRAS,
+  type LocalizedExtras,
+} from "@/lib/i18n_extras";
 
 interface QnaTabProps {
   hasActiveDoc: boolean;
@@ -22,6 +26,7 @@ interface QnaTabProps {
   t: UIStrings["qna"];
   tTts: UIStrings["tts"];
   tErrors: UIStrings["errors"];
+  uiExtra?: LocalizedExtras["ui"];
   pdfDownloadingKey: string | null;
   apiError: { message: string; requiresApiKey?: boolean } | null;
   onDismissError: () => void;
@@ -52,6 +57,7 @@ export default function QnaTab({
   t,
   tTts,
   tErrors,
+  uiExtra = EN_LOCALIZED_EXTRAS.ui,
   pdfDownloadingKey,
   apiError,
   onDismissError,
@@ -62,19 +68,21 @@ export default function QnaTab({
   onDownloadPdf,
 }: QnaTabProps) {
   const [targetLang, setTargetLang] = useState<AppLanguage>(
-    selectedLanguage === "en" ? "hi" : selectedLanguage
+    selectedLanguage === "en" ? "hi" : "en"
   );
 
   useEffect(() => {
-    if (selectedLanguage !== "en") {
-      setTargetLang(selectedLanguage);
-    }
+    setTargetLang(selectedLanguage === "en" ? "hi" : "en");
   }, [selectedLanguage]);
 
   const langLabel = languages[selectedLanguage] ?? "English";
   const latestAssistantMsg = [...chatHistory]
     .reverse()
     .find((m) => m.role === "assistant");
+
+  const activeSpeechLang = latestAssistantMsg?.translated
+    ? (latestAssistantMsg.translatedLang ?? targetLang)
+    : (latestAssistantMsg?.outputLang ?? selectedLanguage);
 
   return (
     <section className="paper-card rounded-2xl p-6 sm:p-8">
@@ -114,7 +122,7 @@ export default function QnaTab({
       <div aria-live="polite">
         {chatHistory.map((msg, idx) =>
           msg.role === "user" ? (
-            <div key={idx} className="chat-user">
+            <div key={idx} dir="auto" className="chat-user">
               <div className="font-mono-label text-[0.68rem] font-medium tracking-wider text-[#182D4F] uppercase">
                 {t.citizenQuery}
               </div>
@@ -122,7 +130,12 @@ export default function QnaTab({
             </div>
           ) : (
             <div key={idx}>
-              <div className="chat-assistant">
+              <div
+                dir={
+                  (msg.outputLang ?? selectedLanguage) === "ur" ? "rtl" : "ltr"
+                }
+                className="chat-assistant"
+              >
                 <div className="font-mono-label text-[0.68rem] font-medium tracking-wider text-[#0F766E] uppercase">
                   {t.counselLabel}
                 </div>
@@ -167,13 +180,10 @@ export default function QnaTab({
           {latestAssistantMsg && (
             <ReadAloudButton
               text={latestAssistantMsg.translated || latestAssistantMsg.content}
-              language={
-                latestAssistantMsg.translated
-                  ? (latestAssistantMsg.translatedLang ?? targetLang)
-                  : "en"
-              }
+              language={activeSpeechLang}
               userApiKey={userApiKey}
               t={tTts}
+              audioFallbackError={uiExtra.audioFallbackError}
               onError={onReportError}
               variant="outline"
             />
@@ -197,14 +207,12 @@ export default function QnaTab({
                   return `### ${role}\n${m.content}${trBlock}\n\n---\n\n`;
                 })
                 .join("");
-              const pdfLang =
-                latestAssistantMsg?.translatedLang ?? selectedLanguage;
               onDownloadPdf(
                 "chat",
                 chatMd,
-                "Legal Consultation Record",
+                uiExtra.pdfConsultationTitle,
                 "chat",
-                pdfLang,
+                activeSpeechLang,
                 "legal_qa_consultation.pdf"
               );
             }}
@@ -219,7 +227,7 @@ export default function QnaTab({
             targetLang={targetLang}
             onChangeLang={setTargetLang}
             languages={languages}
-            translateLabel="Select translation language for Q&A response"
+            translateLabel={uiExtra.translateSelectAria}
             buttonLabel={t.translateBtn}
             loading={translateLoading}
             onTranslate={() => onTranslateLatest(targetLang)}
@@ -248,6 +256,7 @@ export default function QnaTab({
         <input
           id="qna-query-input"
           type="text"
+          dir="auto"
           value={chatInput}
           onChange={(e) => setChatInput(e.target.value)}
           placeholder={t.inputPlaceholder}

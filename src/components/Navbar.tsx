@@ -21,6 +21,9 @@ interface NavbarProps {
   languages: Record<string, string>;
   onLanguageChange: (lang: AppLanguage) => void;
   t: UIStrings["navbar"];
+  appLanguageAria?: string;
+  showKeyAria?: string;
+  hideKeyAria?: string;
   models: GeminiModelInfo[];
   selectedModel: string;
   onModelChange: (modelId: string) => void;
@@ -39,6 +42,9 @@ export default function Navbar({
   languages,
   onLanguageChange,
   t,
+  appLanguageAria = "App language",
+  showKeyAria = "Show API key",
+  hideKeyAria = "Hide API key",
   models,
   selectedModel,
   onModelChange,
@@ -120,11 +126,11 @@ export default function Navbar({
               aria-hidden="true"
             />
             <label htmlFor="kanoondesk-app-language" className="sr-only">
-              App language
+              {appLanguageAria}
             </label>
             <select
               id="kanoondesk-app-language"
-              aria-label="App language"
+              aria-label={appLanguageAria}
               value={selectedLanguage}
               onChange={(e) => onLanguageChange(e.target.value as AppLanguage)}
               className="max-w-[165px] cursor-pointer bg-transparent text-xs font-medium text-[#141923]"
@@ -219,9 +225,7 @@ export default function Navbar({
                     type="button"
                     onClick={() => setShowApiKey((p) => !p)}
                     className="absolute inset-y-0 right-2.5 flex items-center text-[#525A65] hover:text-[#141923] cursor-pointer"
-                    aria-label={
-                      showApiKey ? "Hide API key" : "Show API key"
-                    }
+                    aria-label={showApiKey ? hideKeyAria : showKeyAria}
                     aria-pressed={showApiKey}
                   >
                     {showApiKey ? (

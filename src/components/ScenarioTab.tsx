@@ -8,9 +8,15 @@ import LanguageTranslateBar from "./LanguageTranslateBar";
 import ReadAloudButton from "./ReadAloudButton";
 import type { CitizenScenario } from "@/lib/legal_knowledge";
 import type { AppLanguage, UIStrings } from "@/lib/i18n";
+import {
+  EN_LOCALIZED_EXTRAS,
+  type LocalizedExtras,
+  type LocalizedScenarioText,
+} from "@/lib/i18n_extras";
 
 interface ScenarioTabProps {
   scenarios: CitizenScenario[];
+  localizedScenarios?: Record<string, LocalizedScenarioText>;
   scenarioMode: "preset" | "custom";
   setScenarioMode: (m: "preset" | "custom") => void;
   selectedScenarioId: string;
@@ -19,6 +25,7 @@ interface ScenarioTabProps {
   setCustomProblemText: (v: string) => void;
   scenarioWarning: string | null;
   scenarioText: string | null;
+  scenarioLang?: AppLanguage;
   translatedScenario: { lang: AppLanguage; text: string } | null;
   scenarioLoading: boolean;
   translateLoading: boolean;
@@ -28,6 +35,7 @@ interface ScenarioTabProps {
   t: UIStrings["scenario"];
   tTts: UIStrings["tts"];
   tErrors: UIStrings["errors"];
+  uiExtra?: LocalizedExtras["ui"];
   pdfDownloadingKey: string | null;
   apiError: { message: string; requiresApiKey?: boolean } | null;
   onDismissError: () => void;
@@ -47,6 +55,7 @@ interface ScenarioTabProps {
 
 export default function ScenarioTab({
   scenarios,
+  localizedScenarios = EN_LOCALIZED_EXTRAS.scenarios,
   scenarioMode,
   setScenarioMode,
   selectedScenarioId,
@@ -55,6 +64,7 @@ export default function ScenarioTab({
   setCustomProblemText,
   scenarioWarning,
   scenarioText,
+  scenarioLang,
   translatedScenario,
   scenarioLoading,
   translateLoading,
@@ -64,6 +74,7 @@ export default function ScenarioTab({
   t,
   tTts,
   tErrors,
+  uiExtra = EN_LOCALIZED_EXTRAS.ui,
   pdfDownloadingKey,
   apiError,
   onDismissError,
@@ -73,18 +84,20 @@ export default function ScenarioTab({
   onTranslate,
   onDownloadPdf,
 }: ScenarioTabProps) {
+  const effectiveScenarioLang = scenarioLang ?? selectedLanguage;
   const [targetLang, setTargetLang] = useState<AppLanguage>(
-    selectedLanguage === "en" ? "hi" : selectedLanguage
+    selectedLanguage === "en" ? "hi" : "en"
   );
 
   useEffect(() => {
-    if (selectedLanguage !== "en") {
-      setTargetLang(selectedLanguage);
-    }
+    setTargetLang(selectedLanguage === "en" ? "hi" : "en");
   }, [selectedLanguage]);
 
   const selectedScenarioObj =
     scenarios.find((s) => s.id === selectedScenarioId) ?? scenarios[0];
+  const selectedLocalized = selectedScenarioObj
+    ? (localizedScenarios[selectedScenarioObj.id] ?? selectedScenarioObj)
+    : null;
 
   const translatedLangLabel = translatedScenario
     ? (languages[translatedScenario.lang] ?? translatedScenario.lang)
@@ -141,7 +154,7 @@ export default function ScenarioTab({
         </div>
       </div>
 
-      {scenarioMode === "preset" && selectedScenarioObj ? (
+      {scenarioMode === "preset" && selectedScenarioObj && selectedLocalized ? (
         <div className="mt-5 space-y-4">
           <div>
             <label
@@ -156,18 +169,21 @@ export default function ScenarioTab({
               onChange={(e) => onScenarioChange(e.target.value)}
               className="w-full rounded-lg border border-[#DCD9D0] bg-[#F9F8F5] px-3 py-2.5 text-sm text-[#141923] focus:border-[#182D4F] focus:bg-white"
             >
-              {scenarios.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.title} ({s.category})
-                </option>
-              ))}
+              {scenarios.map((s) => {
+                const loc = localizedScenarios[s.id] ?? s;
+                return (
+                  <option key={s.id} value={s.id}>
+                    {loc.title} ({loc.category})
+                  </option>
+                );
+              })}
             </select>
           </div>
           <p className="rounded-lg border border-[#EAE8E1] bg-[#FAF9F6] px-4 py-3 text-sm text-[#374151]">
             <strong className="text-[#141923]">
               {t.scenarioSummaryLabel}
             </strong>{" "}
-            {selectedScenarioObj.description}
+            {selectedLocalized.description}
           </p>
           <button
             type="button"
@@ -194,6 +210,7 @@ export default function ScenarioTab({
             </label>
             <textarea
               id="scenario-custom-textarea"
+              dir="auto"
               rows={4}
               value={customProblemText}
               onChange={(e) => setCustomProblemText(e.target.value)}
@@ -241,16 +258,20 @@ export default function ScenarioTab({
           <h3 className="font-serif-display mt-1 mb-3 text-xl font-semibold text-[#141923]">
             {t.roadmapTitle}
           </h3>
-          <div className="rounded-xl border border-[#EAE8E1] bg-[#FAF9F6] p-6">
+          <div
+            dir={effectiveScenarioLang === "ur" ? "rtl" : "ltr"}
+            className="rounded-xl border border-[#EAE8E1] bg-[#FAF9F6] p-6"
+          >
             <MarkdownRenderer content={scenarioText} />
           </div>
 
           <div className="mt-5 flex flex-wrap items-center gap-3">
             <ReadAloudButton
               text={scenarioText}
-              language="en"
+              language={effectiveScenarioLang}
               userApiKey={userApiKey}
               t={tTts}
+              audioFallbackError={uiExtra.audioFallbackError}
               onError={onReportError}
               variant="primary"
             />
@@ -262,10 +283,12 @@ export default function ScenarioTab({
                 onDownloadPdf(
                   "scenario",
                   scenarioText,
-                  "Citizen Procedure Roadmap",
+                  uiExtra.pdfRoadmapTitle,
                   "scenario",
-                  "en",
-                  "citizen_procedure_roadmap.pdf"
+                  effectiveScenarioLang,
+                  effectiveScenarioLang === "en"
+                    ? "citizen_procedure_roadmap.pdf"
+                    : `citizen_procedure_roadmap_${effectiveScenarioLang}.pdf`
                 )
               }
               className="btn-outline inline-flex h-[40px] items-center gap-2 rounded-lg px-4 text-xs sm:text-sm font-medium cursor-pointer"
@@ -279,7 +302,7 @@ export default function ScenarioTab({
               targetLang={targetLang}
               onChangeLang={setTargetLang}
               languages={languages}
-              translateLabel="Select translation language for procedure roadmap"
+              translateLabel={uiExtra.translateSelectAria}
               buttonLabel={t.translateBtn}
               loading={translateLoading}
               onTranslate={() => onTranslate(targetLang)}
@@ -303,6 +326,7 @@ export default function ScenarioTab({
                   language={translatedScenario.lang}
                   userApiKey={userApiKey}
                   t={tTts}
+                  audioFallbackError={uiExtra.audioFallbackError}
                   onError={onReportError}
                   variant="primary"
                 />
@@ -313,7 +337,7 @@ export default function ScenarioTab({
                     onDownloadPdf(
                       "scenario_tr",
                       translatedScenario.text,
-                      `Citizen Procedure Roadmap (${translatedLangLabel})`,
+                      `${uiExtra.pdfRoadmapTitle} (${translatedLangLabel})`,
                       "scenario",
                       translatedScenario.lang,
                       `citizen_procedure_roadmap_${translatedScenario.lang}.pdf`

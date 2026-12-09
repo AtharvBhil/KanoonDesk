@@ -13,6 +13,10 @@ import ApiErrorBanner from "./ApiErrorBanner";
 import ReadAloudButton from "./ReadAloudButton";
 import LanguageTranslateBar from "./LanguageTranslateBar";
 import type { AppLanguage, UIStrings } from "@/lib/i18n";
+import {
+  EN_LOCALIZED_EXTRAS,
+  type LocalizedExtras,
+} from "@/lib/i18n_extras";
 import { stripDecorativeEmoji } from "@/lib/text_utils";
 
 interface SimplifierTabProps {
@@ -25,7 +29,9 @@ interface SimplifierTabProps {
   t: UIStrings["simplifier"];
   tTts: UIStrings["tts"];
   tErrors: UIStrings["errors"];
+  uiExtra?: LocalizedExtras["ui"];
   simplificationText: string | null;
+  simplificationLang?: AppLanguage;
   translatedSimplification: { lang: AppLanguage; text: string } | null;
   simplifyLoading: boolean;
   translateLoading: boolean;
@@ -95,14 +101,14 @@ export function extractDisputeHeading(
 
     const isMissingValue = (val: string) =>
       !val ||
-      /not mentioned in this document|no amount mentioned|उल्लेख नहीं|नहीं बताया गया/i.test(
+      /not mentioned in this document|no amount mentioned|उल्लेख नहीं|नहीं बताया गया|नमूद नाही|उल्लेख नाही|ઉલ્લેખ નથી|উল্লেখ নেই|குறிப்பிடப்படவில்லை|పేర్కొనబడలేదు|ಉಲ್ಲೇಖಿಸಿಲ್ಲ|പരാമർശിച്ചിട്ടില്ല|ਜ਼ਿਕਰ ਨਹੀਂ|ଉଲ୍ଲେଖ ନାହିଁ|ذکر نہیں/i.test(
         val
       );
 
     // 1. Prefer dedicated Dispute Reason / Main Subject row across English & Indic languages
     const disputeRow = tableRows.find(
       (r) =>
-        /dispute|reason|main subject|main matter|विवाद|कारण|प्रकरण|મુદ્દો|কারণ|காரணம்|కారణం|ಕಾರಣ|കാരണം|ਕਾਰਨ|କାରଣ|وجہ/i.test(
+        /dispute|reason|main subject|main matter|विवाद|वादाचे|कारण|प्रकरण|मुख्य विषय|મુદ્દો|কারণ|காரணம்|కారణం|ಕಾರಣ|കാരണം|ਕਾਰਨ|କାରଣ|وجہ/i.test(
           r.label
         ) && !isMissingValue(r.value)
     );
@@ -111,7 +117,9 @@ export function extractDisputeHeading(
     }
 
     // 2. Fallback to Section 2 ("Why Was This Sent?") first clear sentence
-    const sec2Idx = lines.findIndex((l) => /^#{1,4}\s*.*2\./.test(cleanInlineMd(l)));
+    const sec2Idx = lines.findIndex((l) =>
+      /^#{1,4}\s*.*2\./.test(cleanInlineMd(l))
+    );
     if (sec2Idx >= 0) {
       for (let i = sec2Idx + 1; i < lines.length; i++) {
         const cleaned = cleanInlineMd(lines[i]);
@@ -159,7 +167,9 @@ export default function SimplifierTab({
   t,
   tTts,
   tErrors,
+  uiExtra = EN_LOCALIZED_EXTRAS.ui,
   simplificationText,
+  simplificationLang = selectedLanguage,
   translatedSimplification,
   simplifyLoading,
   translateLoading,
@@ -173,14 +183,12 @@ export default function SimplifierTab({
   onDownloadPdf,
 }: SimplifierTabProps) {
   const [targetLang, setTargetLang] = useState<AppLanguage>(
-    selectedLanguage === "en" ? "hi" : selectedLanguage
+    selectedLanguage === "en" ? "hi" : "en"
   );
   const translatedSectionRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (selectedLanguage !== "en") {
-      setTargetLang(selectedLanguage);
-    }
+    setTargetLang(selectedLanguage === "en" ? "hi" : "en");
   }, [selectedLanguage]);
 
   useEffect(() => {
@@ -260,16 +268,20 @@ export default function SimplifierTab({
 
       {simplificationText ? (
         <div className="mt-6">
-          <div className="rounded-xl border border-[#EAE8E1] bg-[#FAF9F6] p-6">
+          <div
+            dir={simplificationLang === "ur" ? "rtl" : "ltr"}
+            className="rounded-xl border border-[#EAE8E1] bg-[#FAF9F6] p-6"
+          >
             <MarkdownRenderer content={simplificationText} />
           </div>
 
           <div className="mt-5 flex flex-wrap items-center gap-3">
             <ReadAloudButton
               text={simplificationText}
-              language="en"
+              language={simplificationLang}
               userApiKey={userApiKey}
               t={tTts}
+              audioFallbackError={uiExtra.audioFallbackError}
               onError={onReportError}
               variant="primary"
             />
@@ -284,8 +296,11 @@ export default function SimplifierTab({
                   simplificationText,
                   disputeHeading,
                   "summary",
-                  "en",
-                  buildSafePdfSlug(disputeHeading)
+                  simplificationLang,
+                  buildSafePdfSlug(
+                    disputeHeading,
+                    simplificationLang === "en" ? "" : simplificationLang
+                  )
                 );
               }}
               className="btn-outline inline-flex h-[40px] items-center gap-2 rounded-lg px-4 text-xs sm:text-sm font-medium cursor-pointer"
@@ -334,6 +349,7 @@ export default function SimplifierTab({
                   language={translatedSimplification.lang}
                   userApiKey={userApiKey}
                   t={tTts}
+                  audioFallbackError={uiExtra.audioFallbackError}
                   onError={onReportError}
                   variant="primary"
                 />

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import {
   FileText,
   Upload,
@@ -10,9 +11,12 @@ import {
   AlertTriangle,
   XCircle,
 } from "lucide-react";
-import dynamic from "next/dynamic";
 import type { DocumentValidationResult } from "@/lib/document_validator";
 import type { UIStrings } from "@/lib/i18n";
+import {
+  EN_LOCALIZED_EXTRAS,
+  type LocalizedExtras,
+} from "@/lib/i18n_extras";
 import ApiErrorBanner from "./ApiErrorBanner";
 
 const CameraCaptureModal = dynamic(() => import("./CameraCaptureModal"), {
@@ -27,12 +31,22 @@ interface DocumentWorkspaceProps {
   selectedModel: string;
   t: UIStrings["workspace"];
   tErrors: UIStrings["errors"];
+  uiExtra?: LocalizedExtras["ui"];
   onOpenSettings: () => void;
   onDocumentActivated: (
     title: string,
     text: string,
     isUnrelated?: boolean
   ) => void;
+}
+
+interface UploadSummaryMeta {
+  type: "pdf" | "txt" | "image";
+  wordCount: number;
+  pages: number;
+  fileCount: number;
+  fileName: string;
+  unrelated: boolean;
 }
 
 export default function DocumentWorkspace({
@@ -43,13 +57,14 @@ export default function DocumentWorkspace({
   selectedModel,
   t,
   tErrors,
+  uiExtra = EN_LOCALIZED_EXTRAS.ui,
   onOpenSettings,
   onDocumentActivated,
 }: DocumentWorkspaceProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [cameraOpen, setCameraOpen] = useState(false);
   const [uploadLoading, setUploadLoading] = useState(false);
-  const [uploadStatusNote, setUploadStatusNote] = useState<string | null>(null);
+  const [uploadMeta, setUploadMeta] = useState<UploadSummaryMeta | null>(null);
   const [uploadError, setUploadError] = useState<{
     message: string;
     requiresApiKey?: boolean;
@@ -65,7 +80,7 @@ export default function DocumentWorkspace({
     setUploadLoading(true);
     setUploadError(null);
     setPendingWarning(null);
-    setUploadStatusNote(null);
+    setUploadMeta(null);
 
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 90000);
@@ -102,23 +117,22 @@ export default function DocumentWorkspace({
       }
 
       onDocumentActivated(data.fileName, data.text, false);
-      const summary =
-        data.type === "pdf"
-          ? t.extractedFromPdf(data.wordCount, data.pages, data.fileName)
-          : data.type === "image"
-            ? data.fileCount > 1
-              ? t.loadedFromMultipleImages(data.wordCount, data.fileCount)
-              : t.loadedFromImage(data.wordCount, data.fileName)
-            : t.loadedFromTxt(data.wordCount, data.fileName);
-      setUploadStatusNote(`${summary} ${t.verifiedTag}`);
+      setUploadMeta({
+        type: data.type,
+        wordCount: data.wordCount,
+        pages: data.pages,
+        fileCount: data.fileCount,
+        fileName: data.fileName,
+        unrelated: false,
+      });
     } catch (err) {
       const isAbort = err instanceof Error && err.name === "AbortError";
       setUploadError({
         message: isAbort
-          ? "Document reading timed out after 90 seconds. Please try again with clearer or fewer pages."
+          ? uiExtra.docTimeoutError
           : err instanceof Error
             ? err.message
-            : "Failed to process document",
+            : uiExtra.networkError,
       });
     } finally {
       clearTimeout(timer);
@@ -137,11 +151,37 @@ export default function DocumentWorkspace({
   const handleLoadUnrelatedAnyway = () => {
     if (!pendingWarning) return;
     onDocumentActivated(pendingWarning.fileName, pendingWarning.text, true);
-    setUploadStatusNote(
-      `${t.unrelatedLoadedMsg} '${pendingWarning.fileName}'`
-    );
+    setUploadMeta({
+      type: "txt",
+      wordCount: pendingWarning.validation.wordCount,
+      pages: 1,
+      fileCount: 1,
+      fileName: pendingWarning.fileName,
+      unrelated: true,
+    });
     setPendingWarning(null);
   };
+
+  const uploadStatusNote = uploadMeta
+    ? uploadMeta.unrelated
+      ? `${t.unrelatedLoadedMsg} '${uploadMeta.fileName}'`
+      : `${
+          uploadMeta.type === "pdf"
+            ? t.extractedFromPdf(
+                uploadMeta.wordCount,
+                uploadMeta.pages,
+                uploadMeta.fileName
+              )
+            : uploadMeta.type === "image"
+              ? uploadMeta.fileCount > 1
+                ? t.loadedFromMultipleImages(
+                    uploadMeta.wordCount,
+                    uploadMeta.fileCount
+                  )
+                : t.loadedFromImage(uploadMeta.wordCount, uploadMeta.fileName)
+              : t.loadedFromTxt(uploadMeta.wordCount, uploadMeta.fileName)
+        } ${t.verifiedTag}`
+    : null;
 
   return (
     <>
@@ -265,11 +305,14 @@ export default function DocumentWorkspace({
                 aria-hidden="true"
               />
               <div>
-                <div className="font-semibold">
-                  {pendingWarning.validation.title}
-                </div>
+                <div className="font-semibold">{uiExtra.emptyDocTitle}</div>
                 <p className="mt-1 leading-relaxed text-red-900">
-                  {pendingWarning.validation.message}
+                  {pendingWarning.validation.wordCount === 0
+                    ? uiExtra.emptyNoTextMsg(pendingWarning.fileName)
+                    : uiExtra.emptyTooShortMsg(
+                        pendingWarning.fileName,
+                        pendingWarning.validation.wordCount
+                      )}
                 </p>
               </div>
             </div>
@@ -290,10 +333,13 @@ export default function DocumentWorkspace({
               />
               <div className="flex-1">
                 <div className="font-semibold text-[#92400E]">
-                  {pendingWarning.validation.title}
+                  {uiExtra.unrelatedDocTitle}
                 </div>
                 <p className="mt-1 leading-relaxed">
-                  {pendingWarning.validation.message}
+                  {uiExtra.unrelatedDocMsg(
+                    pendingWarning.fileName,
+                    pendingWarning.validation.wordCount
+                  )}
                 </p>
                 <div className="mt-3 flex flex-wrap gap-2">
                   <button
@@ -320,6 +366,7 @@ export default function DocumentWorkspace({
       <CameraCaptureModal
         open={cameraOpen}
         t={t}
+        cameraPreviewAria={uiExtra.cameraPreviewAria}
         onClose={() => setCameraOpen(false)}
         onCaptureFiles={processFiles}
       />

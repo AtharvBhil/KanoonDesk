@@ -9,10 +9,6 @@ import DocumentWorkspace from "./DocumentWorkspace";
 import SimplifierTab from "./SimplifierTab";
 import ErrorBoundary from "./ErrorBoundary";
 import { getNoticeDefaults } from "@/lib/notice_defaults";
-
-const QnaTab = dynamic(() => import("./QnaTab"));
-const ScenarioTab = dynamic(() => import("./ScenarioTab"));
-const NoticeTab = dynamic(() => import("./NoticeTab"));
 import {
   LEGAL_JARGON_DICT,
   type CitizenScenario,
@@ -27,6 +23,16 @@ import {
   type AppLanguage,
   type UIStrings,
 } from "@/lib/i18n";
+import {
+  EN_LOCALIZED_EXTRAS,
+  getSyncLocalizedExtras,
+  loadLocalizedExtras,
+  type LocalizedExtras,
+} from "@/lib/i18n_extras";
+
+const QnaTab = dynamic(() => import("./QnaTab"));
+const ScenarioTab = dynamic(() => import("./ScenarioTab"));
+const NoticeTab = dynamic(() => import("./NoticeTab"));
 
 export interface InitialAppProps {
   scenarios: CitizenScenario[];
@@ -48,12 +54,13 @@ const REQUEST_TIMEOUT_MS = 180_000;
 
 function makeInitialGreeting(
   strings: UIStrings,
-  docTitle: string
+  docTitle: string,
+  lang: AppLanguage
 ): ChatMessage {
   const content = docTitle
     ? strings.qna.initialGreetingWithDoc(docTitle, strings.footer.disclaimer)
     : strings.qna.initialGreetingNoDoc(strings.footer.disclaimer);
-  return { role: "assistant", content };
+  return { role: "assistant", content, outputLang: lang };
 }
 
 export default function LegalAssistantApp({
@@ -69,6 +76,7 @@ export default function LegalAssistantApp({
 
   const [selectedLanguage, setSelectedLanguage] = useState<AppLanguage>("en");
   const [t, setT] = useState<UIStrings>(UI_TRANSLATIONS_BASE.en);
+  const [extras, setExtras] = useState<LocalizedExtras>(EN_LOCALIZED_EXTRAS);
 
   const [selectedModel, setSelectedModel] = useState(
     models[0]?.id ?? "gemini-3.5-flash-lite"
@@ -84,17 +92,129 @@ export default function LegalAssistantApp({
     notice: null,
   });
 
-  const applyLanguageStrings = useCallback(
-    async (lang: AppLanguage, docTitle: string) => {
-      const loaded = await loadUiTranslations(lang);
-      setT(loaded);
-      setChatHistory((prev) =>
-        prev.length <= 1 && prev[0]?.role === "assistant"
-          ? [makeInitialGreeting(loaded, docTitle)]
-          : prev
-      );
+  const [activeTab, setActiveTab] = useState<MainTab>("simplifier");
+
+  // Tab 1: Simplifier
+  const [simplificationText, setSimplificationText] = useState<string | null>(
+    null
+  );
+  const [simplificationLang, setSimplificationLang] =
+    useState<AppLanguage>("en");
+  const [translatedSimplification, setTranslatedSimplification] = useState<{
+    lang: AppLanguage;
+    text: string;
+  } | null>(null);
+  const [simplifyLoading, setSimplifyLoading] = useState(false);
+  const [translateSummaryLoading, setTranslateSummaryLoading] = useState(false);
+  const [simplifyError, setSimplifyError] = useState<ApiErrorState | null>(
+    null
+  );
+
+  // Tab 2: Q&A
+  const [chatHistory, setChatHistory] = useState<ChatMessage[]>(() => [
+    makeInitialGreeting(UI_TRANSLATIONS_BASE.en, "", "en"),
+  ]);
+  const [chatInput, setChatInput] = useState("");
+  const [chatLoading, setChatLoading] = useState(false);
+  const [translateChatLoading, setTranslateChatLoading] = useState(false);
+  const [qnaError, setQnaError] = useState<ApiErrorState | null>(null);
+
+  // Tab 3: Scenario
+  const [scenarioMode, setScenarioMode] = useState<"preset" | "custom">(
+    "preset"
+  );
+  const [selectedScenarioId, setSelectedScenarioId] = useState(
+    scenarios[0]?.id ?? "deposit_refund"
+  );
+  const [customProblemText, setCustomProblemText] = useState("");
+  const [scenarioWarning, setScenarioWarning] = useState<string | null>(null);
+  const [scenarioText, setScenarioText] = useState<string | null>(null);
+  const [scenarioLang, setScenarioLang] = useState<AppLanguage>("en");
+  const [translatedScenario, setTranslatedScenario] = useState<{
+    lang: AppLanguage;
+    text: string;
+  } | null>(null);
+  const [scenarioLoading, setScenarioLoading] = useState(false);
+  const [translateScenarioLoading, setTranslateScenarioLoading] =
+    useState(false);
+  const [scenarioError, setScenarioError] = useState<ApiErrorState | null>(
+    null
+  );
+
+  // Tab 4: Legal Notice
+  const initialScenarioId = scenarios[0]?.id ?? "deposit_refund";
+  const initialDefaults = getNoticeDefaults(initialScenarioId);
+  const [noticeDirty, setNoticeDirty] = useState(false);
+  const [noticeMatter, setNoticeMatter] = useState(initialDefaults.matter);
+  const [senderInfo, setSenderInfo] = useState(
+    EN_LOCALIZED_EXTRAS.noticeDefaults.sender
+  );
+  const [recipientInfo, setRecipientInfo] = useState(
+    EN_LOCALIZED_EXTRAS.noticeDefaults.recipient
+  );
+  const [claimAmt, setClaimAmt] = useState(initialDefaults.amount);
+  const [factsInput, setFactsInput] = useState(initialDefaults.facts);
+  const [demandsInput, setDemandsInput] = useState(initialDefaults.demands);
+  const [legalNoticeDraft, setLegalNoticeDraft] = useState<string | null>(null);
+  const [noticeLang, setNoticeLang] = useState<AppLanguage>("en");
+  const [translatedNotice, setTranslatedNotice] = useState<{
+    lang: AppLanguage;
+    text: string;
+  } | null>(null);
+  const [noticeLoading, setNoticeLoading] = useState(false);
+  const [translateNoticeLoading, setTranslateNoticeLoading] = useState(false);
+  const [noticeError, setNoticeError] = useState<ApiErrorState | null>(null);
+
+  const [pdfDownloadingKey, setPdfDownloadingKey] = useState<string | null>(
+    null
+  );
+
+  const applyNoticeDefaultsForLocale = useCallback(
+    (
+      nextExtras: LocalizedExtras,
+      scenarioId: string,
+      forceApply: boolean
+    ) => {
+      if (!forceApply) return;
+      const localized =
+        nextExtras.noticeDefaults.byScenario[scenarioId] ??
+        nextExtras.noticeDefaults.byScenario.deposit_refund ??
+        getNoticeDefaults(scenarioId);
+      setNoticeMatter(localized.matter);
+      setClaimAmt(localized.amount);
+      setFactsInput(localized.facts);
+      setDemandsInput(localized.demands);
+      setSenderInfo(nextExtras.noticeDefaults.sender);
+      setRecipientInfo(nextExtras.noticeDefaults.recipient);
     },
     []
+  );
+
+  const applyLanguageBundles = useCallback(
+    async (
+      lang: AppLanguage,
+      docTitle: string,
+      scenarioId: string,
+      shouldUpdateNoticeDefaults: boolean
+    ) => {
+      const [loadedStrings, loadedExtras] = await Promise.all([
+        loadUiTranslations(lang),
+        loadLocalizedExtras(lang),
+      ]);
+      setT(loadedStrings);
+      setExtras(loadedExtras);
+      setChatHistory((prev) =>
+        prev.length <= 1 && prev[0]?.role === "assistant"
+          ? [makeInitialGreeting(loadedStrings, docTitle, lang)]
+          : prev
+      );
+      applyNoticeDefaultsForLocale(
+        loadedExtras,
+        scenarioId,
+        shouldUpdateNoticeDefaults
+      );
+    },
+    [applyNoticeDefaultsForLocale]
   );
 
   useEffect(() => {
@@ -108,18 +228,22 @@ export default function LegalAssistantApp({
       const savedLang = localStorage.getItem("kanoondesk_language");
       if (savedLang && isValidAppLanguage(savedLang)) {
         setSelectedLanguage(savedLang);
-        void applyLanguageStrings(savedLang, "");
+        void applyLanguageBundles(savedLang, "", initialScenarioId, true);
       }
     } catch {
       // ignore storage errors
     }
-  }, [models, applyLanguageStrings]);
+  }, [models, initialScenarioId, applyLanguageBundles]);
 
   useEffect(() => {
     if (typeof document !== "undefined") {
       document.documentElement.lang = selectedLanguage;
+      const skipEl = document.querySelector(".skip-link");
+      if (skipEl) {
+        skipEl.textContent = extras.ui.skipToContent;
+      }
     }
-  }, [selectedLanguage]);
+  }, [selectedLanguage, extras.ui.skipToContent]);
 
   const handleApiKeyChange = (key: string) => {
     setUserApiKey(key);
@@ -169,79 +293,6 @@ export default function LegalAssistantApp({
     setServerKeySaved(false);
   };
 
-  const [activeTab, setActiveTab] = useState<MainTab>("simplifier");
-
-  // Tab 1: Simplifier
-  const [simplificationText, setSimplificationText] = useState<string | null>(
-    null
-  );
-  const [translatedSimplification, setTranslatedSimplification] = useState<{
-    lang: AppLanguage;
-    text: string;
-  } | null>(null);
-  const [simplifyLoading, setSimplifyLoading] = useState(false);
-  const [translateSummaryLoading, setTranslateSummaryLoading] = useState(false);
-  const [simplifyError, setSimplifyError] = useState<ApiErrorState | null>(
-    null
-  );
-
-  // Tab 2: Q&A
-  const [chatHistory, setChatHistory] = useState<ChatMessage[]>(() => [
-    makeInitialGreeting(UI_TRANSLATIONS_BASE.en, ""),
-  ]);
-  const [chatInput, setChatInput] = useState("");
-  const [chatLoading, setChatLoading] = useState(false);
-  const [translateChatLoading, setTranslateChatLoading] = useState(false);
-  const [qnaError, setQnaError] = useState<ApiErrorState | null>(null);
-
-  // Tab 3: Scenario
-  const [scenarioMode, setScenarioMode] = useState<"preset" | "custom">(
-    "preset"
-  );
-  const [selectedScenarioId, setSelectedScenarioId] = useState(
-    scenarios[0]?.id ?? "deposit_refund"
-  );
-  const [customProblemText, setCustomProblemText] = useState("");
-  const [scenarioWarning, setScenarioWarning] = useState<string | null>(null);
-  const [scenarioText, setScenarioText] = useState<string | null>(null);
-  const [translatedScenario, setTranslatedScenario] = useState<{
-    lang: AppLanguage;
-    text: string;
-  } | null>(null);
-  const [scenarioLoading, setScenarioLoading] = useState(false);
-  const [translateScenarioLoading, setTranslateScenarioLoading] =
-    useState(false);
-  const [scenarioError, setScenarioError] = useState<ApiErrorState | null>(
-    null
-  );
-
-  // Tab 4: Legal Notice
-  const initialDefaults = getNoticeDefaults(
-    scenarios[0]?.id ?? "deposit_refund"
-  );
-  const [noticeMatter, setNoticeMatter] = useState(initialDefaults.matter);
-  const [senderInfo, setSenderInfo] = useState(
-    "Ms. Ananya Sharma, Flat 101, Sunshine Heights, Bengaluru"
-  );
-  const [recipientInfo, setRecipientInfo] = useState(
-    "Mr. Rajesh Kumar, B-402, Green Acres, Sector 62, Noida, UP"
-  );
-  const [claimAmt, setClaimAmt] = useState(initialDefaults.amount);
-  const [factsInput, setFactsInput] = useState(initialDefaults.facts);
-  const [demandsInput, setDemandsInput] = useState(initialDefaults.demands);
-  const [legalNoticeDraft, setLegalNoticeDraft] = useState<string | null>(null);
-  const [translatedNotice, setTranslatedNotice] = useState<{
-    lang: AppLanguage;
-    text: string;
-  } | null>(null);
-  const [noticeLoading, setNoticeLoading] = useState(false);
-  const [translateNoticeLoading, setTranslateNoticeLoading] = useState(false);
-  const [noticeError, setNoticeError] = useState<ApiErrorState | null>(null);
-
-  const [pdfDownloadingKey, setPdfDownloadingKey] = useState<string | null>(
-    null
-  );
-
   const wordCount = activeDocText.trim()
     ? activeDocText.trim().split(/\s+/).length
     : 0;
@@ -257,15 +308,27 @@ export default function LegalAssistantApp({
       // ignore storage errors
     }
     const syncStrings = getSyncUiTranslations(lang);
-    if (lang in UI_TRANSLATIONS_BASE) {
+    const syncExtras = getSyncLocalizedExtras(lang);
+    if (lang === "en") {
       setT(syncStrings);
+      setExtras(syncExtras);
       setChatHistory((prev) =>
         prev.length <= 1 && prev[0]?.role === "assistant"
-          ? [makeInitialGreeting(syncStrings, activeDocTitle)]
+          ? [makeInitialGreeting(syncStrings, activeDocTitle, lang)]
           : prev
       );
+      applyNoticeDefaultsForLocale(
+        syncExtras,
+        selectedScenarioId,
+        !noticeDirty
+      );
     } else {
-      void applyLanguageStrings(lang, activeDocTitle);
+      void applyLanguageBundles(
+        lang,
+        activeDocTitle,
+        selectedScenarioId,
+        !noticeDirty
+      );
     }
   };
 
@@ -281,13 +344,13 @@ export default function LegalAssistantApp({
     setTranslatedSimplification(null);
     setChatHistory((prev) =>
       prev.length <= 1 && prev[0]?.role === "assistant"
-        ? [makeInitialGreeting(t, title)]
+        ? [makeInitialGreeting(t, title, selectedLanguage)]
         : prev
     );
   };
 
   const handleResetSession = () => {
-    setChatHistory([makeInitialGreeting(t, activeDocTitle)]);
+    setChatHistory([makeInitialGreeting(t, activeDocTitle, selectedLanguage)]);
     setSimplificationText(null);
     setScenarioText(null);
     setLegalNoticeDraft(null);
@@ -303,11 +366,8 @@ export default function LegalAssistantApp({
 
   const handleScenarioSelectionChange = (newId: string) => {
     setSelectedScenarioId(newId);
-    const defs = getNoticeDefaults(newId);
-    setNoticeMatter(defs.matter);
-    setClaimAmt(defs.amount);
-    setFactsInput(defs.facts);
-    setDemandsInput(defs.demands);
+    setNoticeDirty(false);
+    applyNoticeDefaultsForLocale(extras, newId, true);
   };
 
   const handleOpenSettings = useCallback(() => setSettingsOpen(true), []);
@@ -348,7 +408,9 @@ export default function LegalAssistantApp({
   /**
    * Shared API POST runner with timeout, consistent error reporting, and loading flags.
    */
-  const executeApiPost = async <T extends { success?: boolean; error?: string; requiresApiKey?: boolean }>(
+  const executeApiPost = async <
+    T extends { success?: boolean; error?: string; requiresApiKey?: boolean },
+  >(
     url: string,
     payload: unknown,
     opts: {
@@ -387,11 +449,10 @@ export default function LegalAssistantApp({
       const isAbort = err instanceof Error && err.name === "AbortError";
       opts.setError({
         message: isAbort
-          ? opts.timeoutMessage ||
-            "Request timed out after 3 minutes due to high Gemini server load. Please try again."
+          ? opts.timeoutMessage || extras.ui.timeoutError
           : err instanceof Error
             ? err.message
-            : "Network error",
+            : extras.ui.networkError,
       });
     } finally {
       clearTimeout(timer);
@@ -399,22 +460,30 @@ export default function LegalAssistantApp({
     }
   };
 
-  // Tab 1 Handlers
+  // Tab 1 Handlers (Generates directly in selectedLanguage)
   const handleSimplify = async () => {
     if (!activeDocText.trim()) return;
-    await executeApiPost<{ success?: boolean; text: string; error?: string; requiresApiKey?: boolean }>(
+    const outputLanguage = selectedLanguage;
+    await executeApiPost<{
+      success?: boolean;
+      text: string;
+      error?: string;
+      requiresApiKey?: boolean;
+    }>(
       "/api/simplify",
       {
         documentText: activeDocText,
+        targetLanguage: outputLanguage,
         apiKey: userApiKey || null,
         modelName: selectedModel,
       },
       {
         setLoading: setSimplifyLoading,
         setError: setSimplifyError,
-        fallbackError: "Failed to simplify document.",
+        fallbackError: extras.ui.simplifyFailed,
         onSuccess: (data) => {
           setSimplificationText(data.text);
+          setSimplificationLang(outputLanguage);
           setTranslatedSimplification(null);
         },
       }
@@ -423,7 +492,12 @@ export default function LegalAssistantApp({
 
   const handleTranslateSummary = async (targetLang: AppLanguage) => {
     if (!simplificationText) return;
-    await executeApiPost<{ success?: boolean; translated_text: string; error?: string; requiresApiKey?: boolean }>(
+    await executeApiPost<{
+      success?: boolean;
+      translated_text: string;
+      error?: string;
+      requiresApiKey?: boolean;
+    }>(
       "/api/translate",
       {
         text: simplificationText,
@@ -434,7 +508,7 @@ export default function LegalAssistantApp({
       {
         setLoading: setTranslateSummaryLoading,
         setError: setSimplifyError,
-        fallbackError: "Translation failed.",
+        fallbackError: extras.ui.translateFailed,
         onSuccess: (data) => {
           setTranslatedSimplification({
             lang: targetLang,
@@ -445,10 +519,11 @@ export default function LegalAssistantApp({
     );
   };
 
-  // Tab 2 Handlers
+  // Tab 2 Handlers (Accepts any input language; replies in selectedLanguage)
   const sendLegalQuery = async (queryText: string) => {
     const trimmed = queryText.trim();
     if (!trimmed || chatLoading) return;
+    const outputLanguage = selectedLanguage;
     const previousHistory = chatHistory;
     const updatedHistory: ChatMessage[] = [
       ...chatHistory,
@@ -457,19 +532,25 @@ export default function LegalAssistantApp({
     setChatHistory(updatedHistory);
     setChatInput("");
 
-    await executeApiPost<{ success?: boolean; answer: string; error?: string; requiresApiKey?: boolean }>(
+    await executeApiPost<{
+      success?: boolean;
+      answer: string;
+      error?: string;
+      requiresApiKey?: boolean;
+    }>(
       "/api/qna",
       {
         userQuery: trimmed,
         documentContext: activeDocText,
         chatHistory: updatedHistory,
+        targetLanguage: outputLanguage,
         apiKey: userApiKey || null,
         modelName: selectedModel,
       },
       {
         setLoading: setChatLoading,
         setError: setQnaError,
-        fallbackError: "Failed to get answer from Gemini API.",
+        fallbackError: extras.ui.qnaFailed,
         onFailure: () => {
           setChatHistory(previousHistory);
           setChatInput(trimmed);
@@ -477,7 +558,11 @@ export default function LegalAssistantApp({
         onSuccess: (data) => {
           setChatHistory((prev) => [
             ...prev,
-            { role: "assistant", content: data.answer },
+            {
+              role: "assistant",
+              content: data.answer,
+              outputLang: outputLanguage,
+            },
           ]);
         },
       }
@@ -494,7 +579,12 @@ export default function LegalAssistantApp({
     }
     if (targetIdx === -1) return;
 
-    await executeApiPost<{ success?: boolean; translated_text: string; error?: string; requiresApiKey?: boolean }>(
+    await executeApiPost<{
+      success?: boolean;
+      translated_text: string;
+      error?: string;
+      requiresApiKey?: boolean;
+    }>(
       "/api/translate",
       {
         text: chatHistory[targetIdx].content,
@@ -505,7 +595,7 @@ export default function LegalAssistantApp({
       {
         setLoading: setTranslateChatLoading,
         setError: setQnaError,
-        fallbackError: "Translation failed.",
+        fallbackError: extras.ui.translateFailed,
         onSuccess: (data) => {
           setChatHistory((prev) =>
             prev.map((m, idx) =>
@@ -523,26 +613,34 @@ export default function LegalAssistantApp({
     );
   };
 
-  // Tab 3 Handlers
+  // Tab 3 Handlers (Generates directly in selectedLanguage)
   const handleRunScenario = async (description: string) => {
     if (!description.trim()) {
       setScenarioWarning(t.scenario.emptyWarning);
       return;
     }
     setScenarioWarning(null);
-    await executeApiPost<{ success?: boolean; text: string; error?: string; requiresApiKey?: boolean }>(
+    const outputLanguage = selectedLanguage;
+    await executeApiPost<{
+      success?: boolean;
+      text: string;
+      error?: string;
+      requiresApiKey?: boolean;
+    }>(
       "/api/scenario",
       {
         problemDescription: description,
+        targetLanguage: outputLanguage,
         apiKey: userApiKey || null,
         modelName: selectedModel,
       },
       {
         setLoading: setScenarioLoading,
         setError: setScenarioError,
-        fallbackError: "Failed to generate procedure roadmap.",
+        fallbackError: extras.ui.scenarioFailed,
         onSuccess: (data) => {
           setScenarioText(data.text);
+          setScenarioLang(outputLanguage);
           setTranslatedScenario(null);
         },
       }
@@ -551,7 +649,12 @@ export default function LegalAssistantApp({
 
   const handleTranslateScenario = async (targetLang: AppLanguage) => {
     if (!scenarioText) return;
-    await executeApiPost<{ success?: boolean; translated_text: string; error?: string; requiresApiKey?: boolean }>(
+    await executeApiPost<{
+      success?: boolean;
+      translated_text: string;
+      error?: string;
+      requiresApiKey?: boolean;
+    }>(
       "/api/translate",
       {
         text: scenarioText,
@@ -562,7 +665,7 @@ export default function LegalAssistantApp({
       {
         setLoading: setTranslateScenarioLoading,
         setError: setScenarioError,
-        fallbackError: "Translation failed.",
+        fallbackError: extras.ui.translateFailed,
         onSuccess: (data) => {
           setTranslatedScenario({
             lang: targetLang,
@@ -573,9 +676,15 @@ export default function LegalAssistantApp({
     );
   };
 
-  // Tab 4 Handlers
+  // Tab 4 Handlers (Drafts directly in selectedLanguage)
   const handleGenerateNotice = async () => {
-    await executeApiPost<{ success?: boolean; notice_text: string; error?: string; requiresApiKey?: boolean }>(
+    const outputLanguage = selectedLanguage;
+    await executeApiPost<{
+      success?: boolean;
+      notice_text: string;
+      error?: string;
+      requiresApiKey?: boolean;
+    }>(
       "/api/notice",
       {
         scenarioTitle: noticeMatter,
@@ -584,15 +693,17 @@ export default function LegalAssistantApp({
         claimAmount: claimAmt,
         factsSummary: factsInput,
         demands: demandsInput,
+        targetLanguage: outputLanguage,
         apiKey: userApiKey || null,
         modelName: selectedModel,
       },
       {
         setLoading: setNoticeLoading,
         setError: setNoticeError,
-        fallbackError: "Failed to generate legal notice.",
+        fallbackError: extras.ui.noticeFailed,
         onSuccess: (data) => {
           setLegalNoticeDraft(data.notice_text);
+          setNoticeLang(outputLanguage);
           setTranslatedNotice(null);
         },
       }
@@ -601,7 +712,12 @@ export default function LegalAssistantApp({
 
   const handleTranslateNotice = async (targetLang: AppLanguage) => {
     if (!legalNoticeDraft) return;
-    await executeApiPost<{ success?: boolean; translated_text: string; error?: string; requiresApiKey?: boolean }>(
+    await executeApiPost<{
+      success?: boolean;
+      translated_text: string;
+      error?: string;
+      requiresApiKey?: boolean;
+    }>(
       "/api/translate",
       {
         text: legalNoticeDraft,
@@ -612,7 +728,7 @@ export default function LegalAssistantApp({
       {
         setLoading: setTranslateNoticeLoading,
         setError: setNoticeError,
-        fallbackError: "Translation failed.",
+        fallbackError: extras.ui.translateFailed,
         onSuccess: (data) => {
           setTranslatedNotice({
             lang: targetLang,
@@ -672,6 +788,9 @@ export default function LegalAssistantApp({
         languages={languages}
         onLanguageChange={handleLanguageChange}
         t={t.navbar}
+        appLanguageAria={extras.ui.appLanguageAria}
+        showKeyAria={extras.ui.showKeyAria}
+        hideKeyAria={extras.ui.hideKeyAria}
         models={models}
         selectedModel={selectedModel}
         onModelChange={handleModelChange}
@@ -711,7 +830,7 @@ export default function LegalAssistantApp({
             ) : (
               <button
                 type="button"
-                onClick={() => setSettingsOpen(true)}
+                onClick={handleOpenSettings}
                 className="rounded-full border border-amber-300 bg-[#FFFBEB] px-3 py-1 font-mono-label text-[0.7rem] font-medium text-[#92400E] hover:bg-[#FEF3C7] cursor-pointer"
               >
                 {t.hero.apiRequiredCta}
@@ -732,7 +851,7 @@ export default function LegalAssistantApp({
           {/* 4-Column Numbered Editorial Workflow Strip */}
           <div
             role="tablist"
-            aria-label="Legal assistance tools"
+            aria-label={extras.ui.tablistAria}
             className="mt-8 grid grid-cols-2 gap-4 border-t border-b border-[#E5E3DC] pt-5 sm:grid-cols-4"
           >
             {workflowTabs.map((tab, idx) => {
@@ -781,7 +900,11 @@ export default function LegalAssistantApp({
           </div>
         </section>
 
-        <OnboardingGuide t={t.guide} jargon={jargon} />
+        <OnboardingGuide
+          t={t.guide}
+          jargon={jargon}
+          glossaryUi={extras.glossary}
+        />
 
         {(activeTab === "simplifier" || activeTab === "qna") && (
           <DocumentWorkspace
@@ -792,133 +915,147 @@ export default function LegalAssistantApp({
             selectedModel={selectedModel}
             t={t.workspace}
             tErrors={t.errors}
+            uiExtra={extras.ui}
             onOpenSettings={handleOpenSettings}
             onDocumentActivated={handleDocumentActivated}
           />
         )}
 
-        <ErrorBoundary>
+        <ErrorBoundary
+          title={extras.ui.errorBoundaryTitle}
+          body={extras.ui.errorBoundaryBody}
+          reloadLabel={extras.ui.errorBoundaryReload}
+        >
           <div
             role="tabpanel"
             id={`panel-${activeTab}`}
             aria-labelledby={`tab-${activeTab}`}
           >
-          {activeTab === "simplifier" && (
-            <SimplifierTab
-              activeDocTitle={activeDocTitle}
-              activeDocUnrelated={activeDocUnrelated}
-              wordCount={wordCount}
-              selectedLanguage={selectedLanguage}
-              languages={languages}
-              userApiKey={userApiKey}
-              t={t.simplifier}
-              tTts={t.tts}
-              tErrors={t.errors}
-              simplificationText={simplificationText}
-              translatedSimplification={translatedSimplification}
-              simplifyLoading={simplifyLoading}
-              translateLoading={translateSummaryLoading}
-              pdfDownloadingKey={pdfDownloadingKey}
-              apiError={simplifyError}
-              onDismissError={() => setSimplifyError(null)}
-              onReportError={(err) => setSimplifyError(err)}
-              onOpenSettings={handleOpenSettings}
-              onSimplify={handleSimplify}
-              onTranslate={handleTranslateSummary}
-              onDownloadPdf={downloadPdf}
-            />
-          )}
+            {activeTab === "simplifier" && (
+              <SimplifierTab
+                activeDocTitle={activeDocTitle}
+                activeDocUnrelated={activeDocUnrelated}
+                wordCount={wordCount}
+                selectedLanguage={selectedLanguage}
+                languages={languages}
+                userApiKey={userApiKey}
+                t={t.simplifier}
+                tTts={t.tts}
+                tErrors={t.errors}
+                uiExtra={extras.ui}
+                simplificationText={simplificationText}
+                simplificationLang={simplificationLang}
+                translatedSimplification={translatedSimplification}
+                simplifyLoading={simplifyLoading}
+                translateLoading={translateSummaryLoading}
+                pdfDownloadingKey={pdfDownloadingKey}
+                apiError={simplifyError}
+                onDismissError={() => setSimplifyError(null)}
+                onReportError={(err) => setSimplifyError(err)}
+                onOpenSettings={handleOpenSettings}
+                onSimplify={handleSimplify}
+                onTranslate={handleTranslateSummary}
+                onDownloadPdf={downloadPdf}
+              />
+            )}
 
-          {activeTab === "qna" && (
-            <QnaTab
-              hasActiveDoc={Boolean(activeDocTitle)}
-              chatHistory={chatHistory}
-              chatInput={chatInput}
-              setChatInput={setChatInput}
-              chatLoading={chatLoading}
-              translateLoading={translateChatLoading}
-              selectedLanguage={selectedLanguage}
-              languages={languages}
-              userApiKey={userApiKey}
-              t={t.qna}
-              tTts={t.tts}
-              tErrors={t.errors}
-              pdfDownloadingKey={pdfDownloadingKey}
-              apiError={qnaError}
-              onDismissError={() => setQnaError(null)}
-              onReportError={(err) => setQnaError(err)}
-              onOpenSettings={handleOpenSettings}
-              onSendQuery={sendLegalQuery}
-              onTranslateLatest={handleTranslateLatestChat}
-              onDownloadPdf={downloadPdf}
-            />
-          )}
+            {activeTab === "qna" && (
+              <QnaTab
+                hasActiveDoc={Boolean(activeDocTitle)}
+                chatHistory={chatHistory}
+                chatInput={chatInput}
+                setChatInput={setChatInput}
+                chatLoading={chatLoading}
+                translateLoading={translateChatLoading}
+                selectedLanguage={selectedLanguage}
+                languages={languages}
+                userApiKey={userApiKey}
+                t={t.qna}
+                tTts={t.tts}
+                tErrors={t.errors}
+                uiExtra={extras.ui}
+                pdfDownloadingKey={pdfDownloadingKey}
+                apiError={qnaError}
+                onDismissError={() => setQnaError(null)}
+                onReportError={(err) => setQnaError(err)}
+                onOpenSettings={handleOpenSettings}
+                onSendQuery={sendLegalQuery}
+                onTranslateLatest={handleTranslateLatestChat}
+                onDownloadPdf={downloadPdf}
+              />
+            )}
 
-          {activeTab === "scenario" && (
-            <ScenarioTab
-              scenarios={scenarios}
-              scenarioMode={scenarioMode}
-              setScenarioMode={setScenarioMode}
-              selectedScenarioId={selectedScenarioId}
-              onScenarioChange={handleScenarioSelectionChange}
-              customProblemText={customProblemText}
-              setCustomProblemText={setCustomProblemText}
-              scenarioWarning={scenarioWarning}
-              scenarioText={scenarioText}
-              translatedScenario={translatedScenario}
-              scenarioLoading={scenarioLoading}
-              translateLoading={translateScenarioLoading}
-              selectedLanguage={selectedLanguage}
-              languages={languages}
-              userApiKey={userApiKey}
-              t={t.scenario}
-              tTts={t.tts}
-              tErrors={t.errors}
-              pdfDownloadingKey={pdfDownloadingKey}
-              apiError={scenarioError}
-              onDismissError={() => setScenarioError(null)}
-              onReportError={(err) => setScenarioError(err)}
-              onOpenSettings={handleOpenSettings}
-              onRunScenario={handleRunScenario}
-              onTranslate={handleTranslateScenario}
-              onDownloadPdf={downloadPdf}
-            />
-          )}
+            {activeTab === "scenario" && (
+              <ScenarioTab
+                scenarios={scenarios}
+                localizedScenarios={extras.scenarios}
+                scenarioMode={scenarioMode}
+                setScenarioMode={setScenarioMode}
+                selectedScenarioId={selectedScenarioId}
+                onScenarioChange={handleScenarioSelectionChange}
+                customProblemText={customProblemText}
+                setCustomProblemText={setCustomProblemText}
+                scenarioWarning={scenarioWarning}
+                scenarioText={scenarioText}
+                scenarioLang={scenarioLang}
+                translatedScenario={translatedScenario}
+                scenarioLoading={scenarioLoading}
+                translateLoading={translateScenarioLoading}
+                selectedLanguage={selectedLanguage}
+                languages={languages}
+                userApiKey={userApiKey}
+                t={t.scenario}
+                tTts={t.tts}
+                tErrors={t.errors}
+                uiExtra={extras.ui}
+                pdfDownloadingKey={pdfDownloadingKey}
+                apiError={scenarioError}
+                onDismissError={() => setScenarioError(null)}
+                onReportError={(err) => setScenarioError(err)}
+                onOpenSettings={handleOpenSettings}
+                onRunScenario={handleRunScenario}
+                onTranslate={handleTranslateScenario}
+                onDownloadPdf={downloadPdf}
+              />
+            )}
 
-          {activeTab === "notice" && (
-            <NoticeTab
-              noticeMatter={noticeMatter}
-              setNoticeMatter={setNoticeMatter}
-              senderInfo={senderInfo}
-              setSenderInfo={setSenderInfo}
-              recipientInfo={recipientInfo}
-              setRecipientInfo={setRecipientInfo}
-              claimAmt={claimAmt}
-              setClaimAmt={setClaimAmt}
-              factsInput={factsInput}
-              setFactsInput={setFactsInput}
-              demandsInput={demandsInput}
-              setDemandsInput={setDemandsInput}
-              legalNoticeDraft={legalNoticeDraft}
-              translatedNotice={translatedNotice}
-              noticeLoading={noticeLoading}
-              translateLoading={translateNoticeLoading}
-              selectedLanguage={selectedLanguage}
-              languages={languages}
-              userApiKey={userApiKey}
-              t={t.notice}
-              tTts={t.tts}
-              tErrors={t.errors}
-              pdfDownloadingKey={pdfDownloadingKey}
-              apiError={noticeError}
-              onDismissError={() => setNoticeError(null)}
-              onReportError={(err) => setNoticeError(err)}
-              onOpenSettings={handleOpenSettings}
-              onGenerateNotice={handleGenerateNotice}
-              onTranslate={handleTranslateNotice}
-              onDownloadPdf={downloadPdf}
-            />
-          )}
+            {activeTab === "notice" && (
+              <NoticeTab
+                noticeMatter={noticeMatter}
+                setNoticeMatter={setNoticeMatter}
+                senderInfo={senderInfo}
+                setSenderInfo={setSenderInfo}
+                recipientInfo={recipientInfo}
+                setRecipientInfo={setRecipientInfo}
+                claimAmt={claimAmt}
+                setClaimAmt={setClaimAmt}
+                factsInput={factsInput}
+                setFactsInput={setFactsInput}
+                demandsInput={demandsInput}
+                setDemandsInput={setDemandsInput}
+                onFieldEdit={() => setNoticeDirty(true)}
+                legalNoticeDraft={legalNoticeDraft}
+                noticeLang={noticeLang}
+                translatedNotice={translatedNotice}
+                noticeLoading={noticeLoading}
+                translateLoading={translateNoticeLoading}
+                selectedLanguage={selectedLanguage}
+                languages={languages}
+                userApiKey={userApiKey}
+                t={t.notice}
+                tTts={t.tts}
+                tErrors={t.errors}
+                uiExtra={extras.ui}
+                pdfDownloadingKey={pdfDownloadingKey}
+                apiError={noticeError}
+                onDismissError={() => setNoticeError(null)}
+                onReportError={(err) => setNoticeError(err)}
+                onOpenSettings={handleOpenSettings}
+                onGenerateNotice={handleGenerateNotice}
+                onTranslate={handleTranslateNotice}
+                onDownloadPdf={downloadPdf}
+              />
+            )}
           </div>
         </ErrorBoundary>
 

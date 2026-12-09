@@ -17,6 +17,7 @@ interface ReadAloudButtonProps {
   language: AppLanguage | string;
   userApiKey: string;
   t: UIStrings["tts"];
+  audioFallbackError?: string;
   onError?: (err: { message: string; requiresApiKey?: boolean }) => void;
   variant?: "primary" | "outline";
 }
@@ -28,6 +29,7 @@ export default function ReadAloudButton({
   language,
   userApiKey,
   t,
+  audioFallbackError,
   onError,
   variant = "outline",
 }: ReadAloudButtonProps) {
@@ -279,12 +281,14 @@ export default function ReadAloudButton({
         onError?.({
           message:
             typedErr.message ||
+            audioFallbackError ||
             "Could not play audio. Please check your Gemini API key or internet connection.",
           requiresApiKey: Boolean(typedErr.requiresApiKey),
         });
       }
     },
     [
+      audioFallbackError,
       chunks.length,
       fetchChunkAudioUrl,
       onError,

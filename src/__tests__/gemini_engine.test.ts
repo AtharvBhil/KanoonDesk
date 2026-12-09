@@ -127,6 +127,37 @@ describe("gemini_engine", () => {
     generateContentMock.mockResolvedValueOnce({ text: "अनुवादित पाठ" });
     const hi = await translateLegalText("Legal Text", "hi", validKey);
     expect(hi.translated_text).toBe("अनुवादित पाठ");
+
+    // Selected output language flows & language-keyed caching
+    generateContentMock.mockResolvedValueOnce({ text: "मराठी सारांश" });
+    const mrSimplify = await simplifyLegalDocument(
+      "Tenant security deposit notice",
+      validKey,
+      undefined,
+      "mr"
+    );
+    expect(mrSimplify.text).toBe("मराठी सारांश");
+    expect(generateContentMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        contents: expect.stringContaining("Marathi"),
+      })
+    );
+
+    generateContentMock.mockResolvedValueOnce({ text: "मराठी उत्तर" });
+    const mrQna = await answerLegalQuery(
+      "Maza deposit kadhi milnar?",
+      "Lease clause",
+      [],
+      validKey,
+      undefined,
+      "mr"
+    );
+    expect(mrQna.answer).toBe("मराठी उत्तर");
+    expect(generateContentMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        contents: expect.stringContaining("Maza deposit kadhi milnar?"),
+      })
+    );
   });
 
   it("performs single and multi-page image OCR and handles EMPTY_OR_UNREADABLE", async () => {

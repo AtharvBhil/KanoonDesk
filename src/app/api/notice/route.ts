@@ -4,6 +4,7 @@ import {
   DEFAULT_MODEL,
   GEMINI_MODELS,
 } from "@/lib/gemini_engine";
+import { SUPPORTED_LANGUAGES } from "@/lib/legal_knowledge";
 import { checkRateLimit, rateLimitExceededResponse } from "@/lib/rate_limit";
 import {
   assertJsonContentType,
@@ -12,6 +13,7 @@ import {
   parseJsonBody,
   resolveAllowedModel,
   sanitizeBoundedString,
+  validateLanguage,
 } from "@/lib/request_validation";
 
 const ALLOWED_MODEL_IDS = GEMINI_MODELS.map((m) => m.id);
@@ -69,6 +71,12 @@ export async function POST(req: NextRequest) {
       DEFAULT_MODEL
     );
 
+    const targetLanguage = validateLanguage(
+      body.targetLanguage,
+      SUPPORTED_LANGUAGES,
+      "en"
+    );
+
     const result = await generateLegalNotice(
       scenarioTitle,
       senderName,
@@ -77,7 +85,8 @@ export async function POST(req: NextRequest) {
       factsSummary,
       demands,
       apiKey,
-      modelName
+      modelName,
+      targetLanguage
     );
     if (!result.success) {
       return NextResponse.json(result, {

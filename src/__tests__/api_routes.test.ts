@@ -117,11 +117,19 @@ describe("API Routes integration & security", () => {
 
     const okReq = jsonReq("http://localhost:3000/api/simplify", {
       documentText: "Legal lease clause.",
+      targetLanguage: "mr",
       apiKey: validKey,
     });
     const okRes = await postSimplify(okReq);
     expect(okRes.status).toBe(200);
     expect((await okRes.json()).text).toBe("Simplified summary");
+
+    const badLangReq = jsonReq("http://localhost:3000/api/simplify", {
+      documentText: "Legal lease clause.",
+      targetLanguage: "xx",
+      apiKey: validKey,
+    });
+    expect((await postSimplify(badLangReq)).status).toBe(400);
   });
 
   it("POST /api/qna validates query and chatHistory", async () => {

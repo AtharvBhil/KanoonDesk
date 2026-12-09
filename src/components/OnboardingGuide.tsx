@@ -4,31 +4,44 @@ import React, { useMemo, useState } from "react";
 import { BookOpen, ChevronDown, ChevronRight, Search } from "lucide-react";
 import type { JargonEntry } from "@/lib/legal_knowledge";
 import type { UIStrings } from "@/lib/i18n";
+import {
+  EN_LOCALIZED_EXTRAS,
+  type LocalizedExtras,
+} from "@/lib/i18n_extras";
 
 interface OnboardingGuideProps {
   t: UIStrings["guide"];
   jargon?: JargonEntry[];
+  glossaryUi?: LocalizedExtras["glossary"];
 }
 
 export default function OnboardingGuide({
   t,
   jargon = [],
+  glossaryUi = EN_LOCALIZED_EXTRAS.glossary,
 }: OnboardingGuideProps) {
   const [guideOpen, setGuideOpen] = useState(false);
   const [jargonOpen, setJargonOpen] = useState(false);
   const [jargonSearch, setJargonSearch] = useState("");
 
+  const localizedEntries = useMemo(() => {
+    return jargon.map((entry) => {
+      const translated = glossaryUi.entries[entry.term];
+      return translated ?? entry;
+    });
+  }, [jargon, glossaryUi.entries]);
+
   const filteredJargon = useMemo(() => {
     const q = jargonSearch.trim().toLowerCase();
-    if (!q) return jargon;
-    return jargon.filter(
+    if (!q) return localizedEntries;
+    return localizedEntries.filter(
       (entry) =>
         entry.term.toLowerCase().includes(q) ||
         entry.category.toLowerCase().includes(q) ||
         entry.plain_english.toLowerCase().includes(q) ||
         entry.definition.toLowerCase().includes(q)
     );
-  }, [jargon, jargonSearch]);
+  }, [localizedEntries, jargonSearch]);
 
   return (
     <div className="mb-4">
@@ -57,7 +70,9 @@ export default function OnboardingGuide({
             className="inline-flex items-center gap-1.5 text-xs font-medium text-[#182D4F] hover:underline underline-offset-4 cursor-pointer"
           >
             <BookOpen size={13} aria-hidden="true" />
-            <span>Plain-English Legal Glossary ({jargon.length})</span>
+            <span>
+              {glossaryUi.buttonLabel} ({jargon.length})
+            </span>
             {jargonOpen ? (
               <ChevronDown size={13} aria-hidden="true" />
             ) : (
@@ -102,10 +117,10 @@ export default function OnboardingGuide({
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="font-serif-display text-lg font-semibold text-[#141923]">
-                Common Legal Words Explained Simply
+                {glossaryUi.panelTitle}
               </h2>
               <p className="text-xs text-[#525A65]">
-                Everyday meanings and Indian legal examples for terms found in notices and contracts.
+                {glossaryUi.panelSubtitle}
               </p>
             </div>
             <div className="relative w-full sm:w-64">
@@ -115,14 +130,14 @@ export default function OnboardingGuide({
                 className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-[#525A65]"
               />
               <label htmlFor="jargon-search-input" className="sr-only">
-                Filter legal glossary terms
+                {glossaryUi.searchAriaLabel}
               </label>
               <input
                 id="jargon-search-input"
                 type="search"
                 value={jargonSearch}
                 onChange={(e) => setJargonSearch(e.target.value)}
-                placeholder="Search terms (e.g. Indemnity)..."
+                placeholder={glossaryUi.searchPlaceholder}
                 className="w-full rounded-lg border border-[#DCD9D0] bg-[#F9F8F5] py-1.5 pr-3 pl-8 text-xs text-[#141923] placeholder:text-[#525A65] focus:border-[#182D4F] focus:bg-white"
               />
             </div>
@@ -147,7 +162,7 @@ export default function OnboardingGuide({
                   {entry.definition}
                 </p>
                 <p className="mt-1.5 border-t border-[#EAE8E1] pt-1.5 text-[0.72rem] text-[#525A65]">
-                  <strong>Example:</strong> {entry.example}
+                  <strong>{glossaryUi.exampleLabel}</strong> {entry.example}
                 </p>
               </article>
             ))}

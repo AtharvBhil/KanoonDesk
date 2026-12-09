@@ -4,6 +4,7 @@ import {
   DEFAULT_MODEL,
   GEMINI_MODELS,
 } from "@/lib/gemini_engine";
+import { SUPPORTED_LANGUAGES } from "@/lib/legal_knowledge";
 import { checkRateLimit, rateLimitExceededResponse } from "@/lib/rate_limit";
 import {
   assertJsonContentType,
@@ -12,6 +13,7 @@ import {
   parseJsonBody,
   resolveAllowedModel,
   sanitizeBoundedString,
+  validateLanguage,
 } from "@/lib/request_validation";
 
 const ALLOWED_MODEL_IDS = GEMINI_MODELS.map((m) => m.id);
@@ -41,7 +43,18 @@ export async function POST(req: NextRequest) {
       DEFAULT_MODEL
     );
 
-    const result = await simplifyLegalDocument(documentText, apiKey, modelName);
+    const targetLanguage = validateLanguage(
+      body.targetLanguage,
+      SUPPORTED_LANGUAGES,
+      "en"
+    );
+
+    const result = await simplifyLegalDocument(
+      documentText,
+      apiKey,
+      modelName,
+      targetLanguage
+    );
     if (!result.success) {
       return NextResponse.json(result, {
         status: result.requiresApiKey ? 401 : 502,

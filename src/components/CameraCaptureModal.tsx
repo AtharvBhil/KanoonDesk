@@ -13,6 +13,7 @@ interface CapturedPage {
 interface CameraCaptureModalProps {
   open: boolean;
   t: UIStrings["workspace"];
+  cameraPreviewAria?: string;
   onClose: () => void;
   onCaptureFiles: (files: File[]) => void;
 }
@@ -20,6 +21,7 @@ interface CameraCaptureModalProps {
 export default function CameraCaptureModal({
   open,
   t,
+  cameraPreviewAria = "Live camera preview for scanning document pages",
   onClose,
   onCaptureFiles,
 }: CameraCaptureModalProps) {
@@ -264,7 +266,7 @@ export default function CameraCaptureModal({
                   autoPlay
                   playsInline
                   muted
-                  aria-label="Live camera preview for scanning document pages"
+                  aria-label={cameraPreviewAria}
                   className="max-h-[340px] w-full object-cover"
                 />
               </div>

@@ -6,6 +6,10 @@ import ApiErrorBanner from "./ApiErrorBanner";
 import LanguageTranslateBar from "./LanguageTranslateBar";
 import ReadAloudButton from "./ReadAloudButton";
 import type { AppLanguage, UIStrings } from "@/lib/i18n";
+import {
+  EN_LOCALIZED_EXTRAS,
+  type LocalizedExtras,
+} from "@/lib/i18n_extras";
 
 interface NoticeTabProps {
   noticeMatter: string;
@@ -20,7 +24,9 @@ interface NoticeTabProps {
   setFactsInput: (v: string) => void;
   demandsInput: string;
   setDemandsInput: (v: string) => void;
+  onFieldEdit?: () => void;
   legalNoticeDraft: string | null;
+  noticeLang?: AppLanguage;
   translatedNotice: { lang: AppLanguage; text: string } | null;
   noticeLoading: boolean;
   translateLoading: boolean;
@@ -30,6 +36,7 @@ interface NoticeTabProps {
   t: UIStrings["notice"];
   tTts: UIStrings["tts"];
   tErrors: UIStrings["errors"];
+  uiExtra?: LocalizedExtras["ui"];
   pdfDownloadingKey: string | null;
   apiError: { message: string; requiresApiKey?: boolean } | null;
   onDismissError: () => void;
@@ -60,7 +67,9 @@ export default function NoticeTab({
   setFactsInput,
   demandsInput,
   setDemandsInput,
+  onFieldEdit,
   legalNoticeDraft,
+  noticeLang,
   translatedNotice,
   noticeLoading,
   translateLoading,
@@ -70,6 +79,7 @@ export default function NoticeTab({
   t,
   tTts,
   tErrors,
+  uiExtra = EN_LOCALIZED_EXTRAS.ui,
   pdfDownloadingKey,
   apiError,
   onDismissError,
@@ -79,21 +89,25 @@ export default function NoticeTab({
   onTranslate,
   onDownloadPdf,
 }: NoticeTabProps) {
+  const effectiveNoticeLang = noticeLang ?? selectedLanguage;
   const [copiedNotice, setCopiedNotice] = useState(false);
   const [copiedTranslatedNotice, setCopiedTranslatedNotice] = useState(false);
   const [targetLang, setTargetLang] = useState<AppLanguage>(
-    selectedLanguage === "en" ? "hi" : selectedLanguage
+    selectedLanguage === "en" ? "hi" : "en"
   );
 
   useEffect(() => {
-    if (selectedLanguage !== "en") {
-      setTargetLang(selectedLanguage);
-    }
+    setTargetLang(selectedLanguage === "en" ? "hi" : "en");
   }, [selectedLanguage]);
 
   const translatedLangLabel = translatedNotice
     ? (languages[translatedNotice.lang] ?? translatedNotice.lang)
     : "";
+
+  const handleEdit = (setter: (v: string) => void, val: string) => {
+    onFieldEdit?.();
+    setter(val);
+  };
 
   return (
     <section className="paper-card rounded-2xl p-6 sm:p-8">
@@ -122,8 +136,9 @@ export default function NoticeTab({
             <input
               id="notice-matter-input"
               type="text"
+              dir="auto"
               value={noticeMatter}
-              onChange={(e) => setNoticeMatter(e.target.value)}
+              onChange={(e) => handleEdit(setNoticeMatter, e.target.value)}
               className="w-full rounded-lg border border-[#DCD9D0] bg-[#F9F8F5] px-3 py-2 text-sm text-[#141923] focus:border-[#182D4F] focus:bg-white"
             />
           </div>
@@ -137,8 +152,9 @@ export default function NoticeTab({
             <input
               id="notice-sender-input"
               type="text"
+              dir="auto"
               value={senderInfo}
-              onChange={(e) => setSenderInfo(e.target.value)}
+              onChange={(e) => handleEdit(setSenderInfo, e.target.value)}
               className="w-full rounded-lg border border-[#DCD9D0] bg-[#F9F8F5] px-3 py-2 text-sm text-[#141923] focus:border-[#182D4F] focus:bg-white"
             />
           </div>
@@ -152,8 +168,9 @@ export default function NoticeTab({
             <input
               id="notice-amount-input"
               type="text"
+              dir="auto"
               value={claimAmt}
-              onChange={(e) => setClaimAmt(e.target.value)}
+              onChange={(e) => handleEdit(setClaimAmt, e.target.value)}
               className="w-full rounded-lg border border-[#DCD9D0] bg-[#F9F8F5] px-3 py-2 text-sm text-[#141923] focus:border-[#182D4F] focus:bg-white"
             />
           </div>
@@ -170,8 +187,9 @@ export default function NoticeTab({
             <input
               id="notice-recipient-input"
               type="text"
+              dir="auto"
               value={recipientInfo}
-              onChange={(e) => setRecipientInfo(e.target.value)}
+              onChange={(e) => handleEdit(setRecipientInfo, e.target.value)}
               className="w-full rounded-lg border border-[#DCD9D0] bg-[#F9F8F5] px-3 py-2 text-sm text-[#141923] focus:border-[#182D4F] focus:bg-white"
             />
           </div>
@@ -184,9 +202,10 @@ export default function NoticeTab({
             </label>
             <textarea
               id="notice-facts-textarea"
+              dir="auto"
               rows={3}
               value={factsInput}
-              onChange={(e) => setFactsInput(e.target.value)}
+              onChange={(e) => handleEdit(setFactsInput, e.target.value)}
               className="w-full rounded-lg border border-[#DCD9D0] bg-[#F9F8F5] p-2.5 text-sm text-[#141923] focus:border-[#182D4F] focus:bg-white"
             />
           </div>
@@ -199,9 +218,10 @@ export default function NoticeTab({
             </label>
             <textarea
               id="notice-demands-textarea"
+              dir="auto"
               rows={3}
               value={demandsInput}
-              onChange={(e) => setDemandsInput(e.target.value)}
+              onChange={(e) => handleEdit(setDemandsInput, e.target.value)}
               className="w-full rounded-lg border border-[#DCD9D0] bg-[#F9F8F5] p-2.5 text-sm text-[#141923] focus:border-[#182D4F] focus:bg-white"
             />
           </div>
@@ -253,16 +273,20 @@ export default function NoticeTab({
               {copiedNotice ? t.copiedBtn : t.copyBtn}
             </button>
           </div>
-          <pre className="overflow-x-auto whitespace-pre-wrap rounded-xl border border-[#E5E3DC] bg-[#FAF9F6] p-5 text-xs sm:text-sm leading-relaxed text-[#1F2937]">
+          <pre
+            dir={effectiveNoticeLang === "ur" ? "rtl" : "ltr"}
+            className="overflow-x-auto whitespace-pre-wrap rounded-xl border border-[#E5E3DC] bg-[#FAF9F6] p-5 text-xs sm:text-sm leading-relaxed text-[#1F2937]"
+          >
             {legalNoticeDraft}
           </pre>
 
           <div className="mt-5 flex flex-wrap items-center gap-3">
             <ReadAloudButton
               text={legalNoticeDraft}
-              language="en"
+              language={effectiveNoticeLang}
               userApiKey={userApiKey}
               t={tTts}
+              audioFallbackError={uiExtra.audioFallbackError}
               onError={onReportError}
               variant="primary"
             />
@@ -274,10 +298,10 @@ export default function NoticeTab({
                 onDownloadPdf(
                   "notice",
                   legalNoticeDraft,
-                  `Legal Notice: ${noticeMatter.slice(0, 40)}`,
+                  `${uiExtra.pdfNoticeTitlePrefix}: ${noticeMatter.slice(0, 40)}`,
                   "notice",
-                  "en",
-                  `legal_notice_${noticeMatter.toLowerCase().slice(0, 20).replace(/[^a-z0-9]+/g, "_") || "draft"}.pdf`
+                  effectiveNoticeLang,
+                  `legal_notice_${noticeMatter.toLowerCase().slice(0, 20).replace(/[^a-z0-9]+/g, "_") || "draft"}${effectiveNoticeLang === "en" ? "" : `_${effectiveNoticeLang}`}.pdf`
                 )
               }
               className="btn-outline inline-flex h-[40px] items-center gap-2 rounded-lg px-4 text-xs sm:text-sm font-medium cursor-pointer"
@@ -291,7 +315,7 @@ export default function NoticeTab({
               targetLang={targetLang}
               onChangeLang={setTargetLang}
               languages={languages}
-              translateLabel="Select translation language for legal notice"
+              translateLabel={uiExtra.translateSelectAria}
               buttonLabel={t.translateBtn}
               loading={translateLoading}
               onTranslate={() => onTranslate(targetLang)}
@@ -333,6 +357,7 @@ export default function NoticeTab({
                   language={translatedNotice.lang}
                   userApiKey={userApiKey}
                   t={tTts}
+                  audioFallbackError={uiExtra.audioFallbackError}
                   onError={onReportError}
                   variant="primary"
                 />
@@ -343,7 +368,7 @@ export default function NoticeTab({
                     onDownloadPdf(
                       "notice_tr",
                       translatedNotice.text,
-                      `Legal Notice (${translatedLangLabel}): ${noticeMatter.slice(0, 40)}`,
+                      `${uiExtra.pdfNoticeTitlePrefix} (${translatedLangLabel}): ${noticeMatter.slice(0, 40)}`,
                       "notice",
                       translatedNotice.lang,
                       `legal_notice_${translatedNotice.lang}.pdf`

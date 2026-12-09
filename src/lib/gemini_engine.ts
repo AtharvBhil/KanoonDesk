@@ -73,6 +73,7 @@ const FALLBACK_MODEL_CHAIN = [
 export interface ChatMessage {
   role: "user" | "assistant";
   content: string;
+  outputLang?: string;
   translated?: string;
   translatedLang?: string;
 }
@@ -479,14 +480,28 @@ Give clear, calm, numbered next steps grounded directly in the document's deadli
 > ⚠️ **STATUTORY LEGAL DISCLAIMER**: ${LEGAL_DISCLAIMER_TEXT}
 `;
 
+function buildOutputLanguageDirective(targetLanguage: string): string {
+  const langName = SUPPORTED_LANGUAGES[targetLanguage] ?? "English";
+  if (targetLanguage === "en") {
+    return "OUTPUT LANGUAGE: Write your entire response in clear, plain English.";
+  }
+  return `CRITICAL OUTPUT LANGUAGE REQUIREMENT:
+Write your ENTIRE response—including ALL section headings, table headers, table values, bullet points, numbered steps, warnings, hard-word explanations, and the final statutory disclaimer—strictly in **${langName}**.
+Do NOT write the prose or headings in English when **${langName}** is selected.
+Preserve statutory Act names, Section numbers (e.g., "Section 138 of Negotiable Instruments Act, 1881"), official portal URLs (e.g., edaakhil.nic.in, cybercrime.gov.in, rtionline.gov.in), helpline numbers (1930, 1915), and monetary amounts cleanly (you may place the English legal term/section in parentheses alongside the **${langName}** term for legal accuracy).`;
+}
+
 export async function simplifyLegalDocument(
   documentText: string,
   apiKey?: string | null,
-  modelName: string = DEFAULT_MODEL
+  modelName: string = DEFAULT_MODEL,
+  targetLanguage: string = "en"
 ) {
   const normalizedDoc = documentText.slice(0, 25000);
+  const langCode = SUPPORTED_LANGUAGES[targetLanguage] ? targetLanguage : "en";
+  const langName = SUPPORTED_LANGUAGES[langCode];
   const key = resolveApiKey(apiKey);
-  const cacheKey = buildCacheKey("simplify", modelName, normalizedDoc);
+  const cacheKey = buildCacheKey("simplify", modelName, langCode, normalizedDoc);
   if (key) {
     const cached = TEXT_RESPONSE_CACHE.get(cacheKey);
     if (cached) {
@@ -494,13 +509,21 @@ export async function simplifyLegalDocument(
     }
   }
 
-  const prompt = `Analyze and explain the following uploaded document strictly using ONLY the facts inside it. Do not add any external facts or assumptions.\n\n=== UPLOADED DOCUMENT TEXT START ===\n${normalizedDoc}\n=== UPLOADED DOCUMENT TEXT END ===`;
+  const prompt = `Analyze and explain the following uploaded document strictly using ONLY the facts inside it. Do not add any external facts or assumptions.
+
+${buildOutputLanguageDirective(langCode)}
+
+=== UPLOADED DOCUMENT TEXT START ===
+${normalizedDoc}
+=== UPLOADED DOCUMENT TEXT END ===
+
+Remember: Every single heading, table row, step, and disclaimer must be written in **${langName}**.`;
   const { text, error, requiresApiKey } = await callGeminiApi(
     prompt,
-    SIMPLIFIER_SYSTEM_PROMPT,
+    `${SIMPLIFIER_SYSTEM_PROMPT}\n\n${buildOutputLanguageDirective(langCode)}`,
     apiKey,
     modelName,
-    8192,
+    12288,
     true
   );
   if (error || !text) {
@@ -524,13 +547,14 @@ export async function simplifyLegalDocument(
 // ==============================================================================
 // FEATURE 2: ASK LEGAL ASSISTANT (STRICTLY GROUNDED Q&A)
 // ==============================================================================
-const QNA_SYSTEM_PROMPT = `You are a clear, trustworthy Citizen Legal Helper specializing in Indian law and plain-English document explanation.
+const QNA_SYSTEM_PROMPT = `You are a clear, trustworthy Citizen Legal Helper specializing in Indian law and multilingual plain-language document explanation.
 
 YOUR MANDATE:
 Answer the user's question in simple, easy-to-understand everyday language (clear even for someone without legal training) while maintaining 100% factual accuracy:
-1. **Strict Document Grounding**: When a document is uploaded, extract facts, dates, amounts, names, and clauses STRICTLY from that uploaded document only. Never invent details not present in the document. If a fact is absent, clearly say: "Your uploaded document does not mention this."
-2. **Clear Separation**: Clearly separate **What Your Uploaded Document Says** (citing exact Clause/Page if present) from **What Indian Law Says** (citing exact Section numbers of applicable Acts like Consumer Protection Act 2019, RTI Act 2005, Model Tenancy Act, IT Act 2000, Contract Act 1872, or NI Act 1881).
-3. **Practical Next Steps**: End with 2–3 clear, plain-language steps the citizen can take next, followed by the mandatory legal disclaimer: "${LEGAL_DISCLAIMER_TEXT}"
+1. **Multilingual Input Comprehension**: The user may type their question in ANY Indian or international language or Romanized script (e.g., English, Marathi, Hindi, Hinglish/Marathish in Latin letters, Gujarati, Bengali, Tamil, Telugu, Kannada, Malayalam, Punjabi, Odia, Urdu, etc.). Understand the intent accurately regardless of input language or script.
+2. **Strict Document Grounding**: When a document is uploaded, extract facts, dates, amounts, names, and clauses STRICTLY from that uploaded document only. Never invent details not present in the document. If a fact is absent, clearly state (in the selected output language) that the uploaded document does not mention it.
+3. **Clear Separation**: Clearly separate **What Your Uploaded Document Says** (citing exact Clause/Page if present) from **What Indian Law Says** (citing exact Section numbers of applicable Acts like Consumer Protection Act 2019, RTI Act 2005, Model Tenancy Act, IT Act 2000, Contract Act 1872, or NI Act 1881).
+4. **Practical Next Steps**: End with 2–3 clear, plain-language steps the citizen can take next, followed by the mandatory legal disclaimer (translated into the output language when non-English): "${LEGAL_DISCLAIMER_TEXT}"
 `;
 
 export async function answerLegalQuery(
@@ -538,8 +562,11 @@ export async function answerLegalQuery(
   documentContext: string,
   chatHistory: ChatMessage[] = [],
   apiKey?: string | null,
-  modelName: string = DEFAULT_MODEL
+  modelName: string = DEFAULT_MODEL,
+  targetLanguage: string = "en"
 ) {
+  const langCode = SUPPORTED_LANGUAGES[targetLanguage] ? targetLanguage : "en";
+  const langName = SUPPORTED_LANGUAGES[langCode];
   let historyStr = "";
   if (chatHistory && chatHistory.length > 0) {
     const recent = chatHistory.slice(-4);
@@ -557,18 +584,20 @@ ${documentContext.slice(0, 14000)}
 PRIOR CONVERSATION HISTORY:
 ${historyStr}
 
-USER LEGAL QUERY:
+USER LEGAL QUERY (may be in any language or Romanized script):
 ${userQuery}
 
-Please provide a comprehensive, strictly grounded legal response with precise statutory/clause citations and actionable guidance.
+${buildOutputLanguageDirective(langCode)}
+
+Please comprehend the user's query regardless of the language/script it is written in, and provide a comprehensive, strictly grounded legal response written in **${langName}** with precise statutory/clause citations and actionable guidance.
 `;
 
   const { text, error, requiresApiKey } = await callGeminiApi(
     prompt,
-    QNA_SYSTEM_PROMPT,
+    `${QNA_SYSTEM_PROMPT}\n\n${buildOutputLanguageDirective(langCode)}`,
     apiKey,
     modelName,
-    4096,
+    6144,
     true
   );
   if (error || !text) {
@@ -609,10 +638,18 @@ Always conclude with the mandatory statutory disclaimer: "${LEGAL_DISCLAIMER_TEX
 export async function findScenarioProcedure(
   problemDescription: string,
   apiKey?: string | null,
-  modelName: string = DEFAULT_MODEL
+  modelName: string = DEFAULT_MODEL,
+  targetLanguage: string = "en"
 ) {
+  const langCode = SUPPORTED_LANGUAGES[targetLanguage] ? targetLanguage : "en";
+  const langName = SUPPORTED_LANGUAGES[langCode];
   const key = resolveApiKey(apiKey);
-  const cacheKey = buildCacheKey("scenario", modelName, problemDescription.trim());
+  const cacheKey = buildCacheKey(
+    "scenario",
+    modelName,
+    langCode,
+    problemDescription.trim()
+  );
   if (key) {
     const cached = TEXT_RESPONSE_CACHE.get(cacheKey);
     if (cached) {
@@ -620,13 +657,13 @@ export async function findScenarioProcedure(
     }
   }
 
-  const prompt = `CITIZEN LEGAL DILEMMA:\n${problemDescription}\n\nPlease provide a comprehensive, 5-part statutory procedure roadmap for this citizen scenario.`;
+  const prompt = `CITIZEN LEGAL DILEMMA (may be in any language):\n${problemDescription}\n\n${buildOutputLanguageDirective(langCode)}\n\nPlease provide a comprehensive, 5-part statutory procedure roadmap written completely in **${langName}**.`;
   const { text, error, requiresApiKey } = await callGeminiApi(
     prompt,
-    SCENARIO_SYSTEM_PROMPT,
+    `${SCENARIO_SYSTEM_PROMPT}\n\n${buildOutputLanguageDirective(langCode)}`,
     apiKey,
     modelName,
-    8192,
+    12288,
     true
   );
   if (error || !text) {
@@ -671,23 +708,28 @@ export async function generateLegalNotice(
   factsSummary: string,
   demands: string,
   apiKey?: string | null,
-  modelName: string = DEFAULT_MODEL
+  modelName: string = DEFAULT_MODEL,
+  targetLanguage: string = "en"
 ) {
-  const prompt = `Generate a formal Statutory Legal Notice for:
+  const langCode = SUPPORTED_LANGUAGES[targetLanguage] ? targetLanguage : "en";
+  const langName = SUPPORTED_LANGUAGES[langCode];
+  const prompt = `Generate a formal Statutory Legal Notice written completely in **${langName}** for:
 - Matter / Scenario: ${scenarioTitle}
 - Sender / Complainant: ${senderName}
 - Recipient / Opposite Party: ${recipientName}
 - Disputed Claim Amount: ${claimAmount}
 - Key Facts: ${factsSummary}
 - Specific Demands: ${demands}
+
+${buildOutputLanguageDirective(langCode)}
 `;
 
   const { text, error, requiresApiKey } = await callGeminiApi(
     prompt,
-    NOTICE_SYSTEM_PROMPT,
+    `${NOTICE_SYSTEM_PROMPT}\n\n${buildOutputLanguageDirective(langCode)}`,
     apiKey,
     modelName,
-    8192,
+    12288,
     true
   );
   if (error || !text) {

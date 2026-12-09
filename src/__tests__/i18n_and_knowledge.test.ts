@@ -4,6 +4,7 @@ import {
   isValidAppLanguage,
   loadUiTranslations,
 } from "@/lib/i18n";
+import { loadLocalizedExtras } from "@/lib/i18n_extras";
 import {
   CITIZEN_SCENARIOS,
   LEGAL_DISCLAIMER_TEXT,
@@ -39,6 +40,18 @@ describe("i18n and statutory legal knowledge", () => {
       expect(strings.notice.translatedTitle("Hindi")).toContain("Hindi");
       expect(strings.notice.downloadTranslatedPdf("Hindi")).toContain("Hindi");
       expect(strings.tts.playingStatus(1, 3, "Hindi")).toContain("Hindi");
+
+      const extras = await loadLocalizedExtras(code);
+      expect(extras.glossary.buttonLabel).toBeTruthy();
+      expect(Object.keys(extras.glossary.entries)).toHaveLength(
+        LEGAL_JARGON_DICT.length
+      );
+      expect(Object.keys(extras.scenarios)).toHaveLength(
+        CITIZEN_SCENARIOS.length
+      );
+      expect(extras.noticeDefaults.sender).toBeTruthy();
+      expect(extras.ui.emptyNoTextMsg("a.pdf")).toContain("a.pdf");
+      expect(extras.ui.unrelatedDocMsg("b.txt", 12)).toContain("b.txt");
     }
     expect(isValidAppLanguage("zz")).toBe(false);
   });

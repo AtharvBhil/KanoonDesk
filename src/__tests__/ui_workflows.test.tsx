@@ -186,4 +186,86 @@ describe("UI workflows across Simplifier, Q&A, Scenario, Notice, Camera, and Mar
     const checkbox = screen.getByRole("checkbox");
     expect(checkbox).toHaveAttribute("readonly");
   });
+
+  it("translates full UI, glossary, scenarios, notice defaults & sends targetLanguage across all 4 tabs", async () => {
+    const user = userEvent.setup();
+    const sentPayloads: Array<{ url: string; body: Record<string, unknown> }> = [];
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url === "/api/upload") {
+        return new Response(
+          JSON.stringify({
+            fileName: "notice.txt",
+            fileCount: 1,
+            text: "Legal notice under Tenancy Act for ₹60,000 security deposit refund.",
+            pages: 1,
+            wordCount: 11,
+            type: "txt",
+            validation: { status: "valid", isValidLegal: true, wordCount: 11, matchedTerms: ["legal", "notice"] },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (init?.body && typeof init.body === "string") {
+        sentPayloads.push({ url, body: JSON.parse(init.body) });
+      }
+      if (url === "/api/simplify") {
+        return new Response(JSON.stringify({ success: true, text: "### सारांश\nमराठी विश्लेषण" }), { status: 200 });
+      }
+      if (url === "/api/qna") {
+        return new Response(JSON.stringify({ success: true, answer: "मराठी कायदेशीर उत्तर" }), { status: 200 });
+      }
+      if (url === "/api/scenario") {
+        return new Response(JSON.stringify({ success: true, text: "मराठी कृती आराखडा" }), { status: 200 });
+      }
+      if (url === "/api/notice") {
+        return new Response(JSON.stringify({ success: true, notice_text: "मराठी कायदेशीर नोटीस" }), { status: 200 });
+      }
+      return new Response("{}", { status: 404 });
+    });
+
+    renderApp();
+
+    // Switch app language to Marathi
+    await user.selectOptions(screen.getByLabelText(/app language/i), "mr");
+
+    // Verify Marathi UI, Glossary, Scenario options, and Notice defaults
+    expect(
+      await screen.findByRole("button", { name: /सोप्या भाषेतील कायदेशीर शब्दकोश/i })
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /सोप्या भाषेतील कायदेशीर शब्दकोश/i }));
+    expect(await screen.findByText(/नेहमीचे कायदेशीर शब्द सोप्या शब्दांत/i)).toBeInTheDocument();
+
+    // Upload document & run Simplifier in Marathi
+    const fileInput = screen.getByLabelText(/फाइल निवडा/i);
+    await user.upload(fileInput, new File(["Legal notice deposit"], "notice.txt", { type: "text/plain" }));
+    await user.click(await screen.findByRole("button", { name: /दस्तऐवज सोपा करा/i }));
+    expect(await screen.findByText(/मराठी विश्लेषण/i)).toBeInTheDocument();
+
+    // Statutory Q&A accepts Hinglish/Marathi query and requests Marathi answer
+    await user.click(screen.getByRole("tab", { name: /कायदेशीर प्रश्नोत्तरे/i }));
+    const qInput = await screen.findByPlaceholderText(/कायदेशीर प्रश्न विचारा/i);
+    await user.type(qInput, "Maza deposit kadhi milel?");
+    await user.click(screen.getByRole("button", { name: /विचारा/i }));
+    expect(await screen.findByText(/मराठी कायदेशीर उत्तर/i)).toBeInTheDocument();
+
+    // Dispute Roadmap shows Marathi scenario options and requests Marathi roadmap
+    await user.click(screen.getByRole("tab", { name: /तक्रार मार्गदर्शक/i }));
+    expect(await screen.findByText(/घरमालकाने भाडेकरूची सुरक्षा ठेव/i)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /लागू कायदे व प्रक्रिया शोधा/i }));
+    expect(await screen.findByText(/मराठी कृती आराखडा/i)).toBeInTheDocument();
+
+    // Legal Notice has Marathi defaults and requests Marathi notice draft
+    await user.click(screen.getByRole("tab", { name: /कायदेशीर नोटीस मसुदा/i }));
+    expect(await screen.findByDisplayValue(/श्रीमती अनन्या शर्मा/i)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /कायदेशीर नोटीस तयार करा/i }));
+    expect(await screen.findByText(/मराठी कायदेशीर नोटीस/i)).toBeInTheDocument();
+
+    expect(sentPayloads.find((p) => p.url === "/api/simplify")?.body.targetLanguage).toBe("mr");
+    expect(sentPayloads.find((p) => p.url === "/api/qna")?.body.targetLanguage).toBe("mr");
+    expect(sentPayloads.find((p) => p.url === "/api/qna")?.body.userQuery).toBe("Maza deposit kadhi milel?");
+    expect(sentPayloads.find((p) => p.url === "/api/scenario")?.body.targetLanguage).toBe("mr");
+    expect(sentPayloads.find((p) => p.url === "/api/notice")?.body.targetLanguage).toBe("mr");
+  }, 20000);
 });
